@@ -372,7 +372,75 @@ export function AcademicRulesTab() {
         <Skeleton className="h-64 w-full" />
       ) : (
         <div className="lms-card overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Cards */}
+          <div className="md:hidden divide-y divide-slate-800/60">
+            {filteredRules.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                No academic rules configured yet. Click &ldquo;Add Academic Rule&rdquo; to create one.
+              </div>
+            ) : (
+              filteredRules.map((rule) => (
+                <div key={rule.id} className="p-4 space-y-3 text-xs text-slate-300">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="font-mono font-bold text-white text-sm">{rule.prefix}</div>
+                      <Badge variant="blue">
+                        <Layers className="w-3 h-3 mr-1 inline" />
+                        {rule.level?.name || academicYearLabel(rule.academic_year)}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(rule)}
+                        className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                        title="Edit Rule"
+                        aria-label={`Edit Rule ${rule.prefix}`}
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRule(rule.id, rule.prefix)}
+                        className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-500/20 transition cursor-pointer"
+                        title="Delete Rule"
+                        aria-label={`Delete Rule ${rule.prefix}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/50">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleRuleStatus(rule)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold focus:outline-none cursor-pointer"
+                    >
+                      {rule.is_enabled ? (
+                        <span className="text-emerald-400 flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                          <ToggleRight className="w-4 h-4 text-emerald-400" /> Active
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 flex items-center gap-1 bg-slate-800 px-2 py-0.5 rounded-full border border-slate-700">
+                          <ToggleLeft className="w-4 h-4 text-slate-500" /> Disabled
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRuleForStudents(rule)}
+                      className="text-xs font-semibold text-[var(--blue-glow)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" /> {rule.matchingCount || 0} Students
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
                 <tr>
@@ -387,7 +455,7 @@ export function AcademicRulesTab() {
                 {filteredRules.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="p-8 text-center text-slate-400">
-                      No academic rules configured yet. Click "Add Academic Rule" to create one.
+                      No academic rules configured yet. Click &ldquo;Add Academic Rule&rdquo; to create one.
                     </td>
                   </tr>
                 ) : (
@@ -458,8 +526,18 @@ export function AcademicRulesTab() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingRule ? `Edit Academic Rule (${editingRule.prefix})` : 'Create Academic Rule'}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="academic-rule-form" isLoading={submitting}>
+              {editingRule ? 'Update Rule' : 'Create Rule'}
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleSaveRule} className="space-y-4">
+        <form id="academic-rule-form" onSubmit={handleSaveRule} className="space-y-4">
           {formError && (
             <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium">
               {formError}
@@ -481,7 +559,7 @@ export function AcademicRulesTab() {
             <select
               value={levelIdInput}
               onChange={(e) => setLevelIdInput(e.target.value)}
-              className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+              className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
             >
               {levels.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -500,15 +578,6 @@ export function AcademicRulesTab() {
             />
             <span className="text-xs font-semibold text-white">Enable Rule Immediately</span>
           </label>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              {editingRule ? 'Update Rule' : 'Create Rule'}
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -516,9 +585,9 @@ export function AcademicRulesTab() {
       <Modal
         isOpen={!!selectedRuleForStudents}
         onClose={() => setSelectedRuleForStudents(null)}
-        title={`Matching Students for Prefix ${selectedRuleForStudents?.prefix}`}
+        title={`Matching Students for Prefix ${selectedRuleForStudents?.prefix || ''}`}
       >
-        <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+        <div className="space-y-4">
           {(() => {
             const matchedList = profiles.filter(
               (p) => p.student_id && p.student_id.startsWith(selectedRuleForStudents?.prefix || '')
@@ -535,12 +604,12 @@ export function AcademicRulesTab() {
             return (
               <div className="divide-y divide-slate-800/80">
                 {matchedList.map((st) => (
-                  <div key={st.id} className="py-2.5 flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-semibold text-white">{st.full_name || 'Student'}</p>
-                      <p className="text-[10px] text-slate-400">{st.email}</p>
+                  <div key={st.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-white truncate">{st.full_name || 'Student'}</p>
+                      <p className="text-[10px] text-slate-400 break-all">{st.email}</p>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <Badge variant="blue">ID: {st.student_id}</Badge>
                       <p className="text-[10px] text-slate-400 mt-0.5">
                         {academicYearLabel(st.academic_year)}

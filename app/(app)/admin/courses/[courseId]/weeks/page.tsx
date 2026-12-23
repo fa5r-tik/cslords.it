@@ -285,8 +285,18 @@ export default function AdminCourseWeeksPage() {
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           title={editingWeek ? `Edit Week (${editingWeek.title})` : 'Create New Week'}
+          footer={
+            <>
+              <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="admin-week-form" isLoading={submitting}>
+                {editingWeek ? 'Update Week' : 'Create Week'}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={handleSaveWeek} className="space-y-4">
+          <form id="admin-week-form" onSubmit={handleSaveWeek} className="space-y-4">
             {formError && (
               <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium">
                 {formError}
@@ -301,7 +311,7 @@ export default function AdminCourseWeeksPage() {
               onChange={(e) => setTitleInput(e.target.value)}
             />
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
                 label="Start Date"
                 type="date"
@@ -325,15 +335,6 @@ export default function AdminCourseWeeksPage() {
               />
               <span className="text-xs font-semibold text-white">Week is Visible</span>
             </label>
-
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-              <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" isLoading={submitting}>
-                {editingWeek ? 'Update Week' : 'Create Week'}
-              </Button>
-            </div>
           </form>
         </Modal>
       </div>

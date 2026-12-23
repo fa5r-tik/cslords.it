@@ -513,16 +513,26 @@ function CoursesCatalogContent() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Create New Course"
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="catalog-course-form" isLoading={isSubmitting}>
+              Publish Course
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleCreateCourse} className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+        <form id="catalog-course-form" onSubmit={handleCreateCourse} className="space-y-4">
           {modalError && (
             <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs">
               {modalError}
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
               <Input
                 label="Course Title"
                 required
@@ -574,7 +584,7 @@ function CoursesCatalogContent() {
             }}
           />
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Category"
               placeholder="e.g. Computer Science"
@@ -589,7 +599,7 @@ function CoursesCatalogContent() {
               <select
                 value={newLevel}
                 onChange={(e) => setNewLevel(e.target.value as CourseLevel)}
-                className="w-full bg-[var(--bg-primary)]/40 backdrop-blur-md border border-[var(--blue-border)]/40 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+                className="w-full bg-[var(--bg-primary)]/40 backdrop-blur-md border border-[var(--blue-border)]/40 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
               >
                 <option value="beginner">Beginner</option>
                 <option value="intermediate">Intermediate</option>
@@ -645,15 +655,6 @@ function CoursesCatalogContent() {
                 Lab (💻)
               </button>
             </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={isSubmitting}>
-              Publish Course
-            </Button>
           </div>
         </form>
       </Modal>

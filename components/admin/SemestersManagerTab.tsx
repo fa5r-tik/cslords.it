@@ -47,6 +47,18 @@ interface SemestersManagerTabProps {
   onSemestersChange?: () => void | Promise<void>
 }
 
+function formatSemesterLabel(sem: Pick<Semester, 'name' | 'semester_number'>): string {
+  const cleanName = sem.name.trim()
+  if (cleanName.toLowerCase() === `semester ${sem.semester_number}`) {
+    return cleanName
+  }
+  return `${cleanName} (Semester ${sem.semester_number})`
+}
+
+function formatCourseCount(count: number): string {
+  return `${count} ${count === 1 ? 'Course' : 'Courses'}`
+}
+
 export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabProps) {
   const [semesters, setSemesters] = useState<Semester[]>([])
   const [levels, setLevels] = useState<Level[]>([])
@@ -185,7 +197,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
     const nextMode: EnrollmentMode = sem.enrollment_mode === 'Automatic' ? 'Manual' : 'Automatic'
     try {
       await toggleSemesterModeAction(sem.id, nextMode)
-      showToast('success', `${sem.level?.name || ''} - ${sem.name} mode switched to ${nextMode}`)
+      showToast('success', `${sem.level?.name || ''} — ${sem.name} mode switched to ${nextMode}`)
       await loadData()
       await onSemestersChange?.()
     } catch (err: unknown) {
@@ -212,7 +224,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
-            <Clock className="w-5 h-5 text-amber-400" /> Semester & Enrollment Engine
+            <Clock className="w-5 h-5 text-amber-400 shrink-0" /> Semester &amp; Enrollment Engine
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Configure semesters per academic year and toggle enrollment modes (
@@ -220,7 +232,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
           </p>
         </div>
 
-        <Button onClick={openCreateModal} className="text-xs shrink-0">
+        <Button onClick={openCreateModal} size="sm" className="shrink-0">
           <PlusCircle className="w-4 h-4" /> Create Semester
         </Button>
       </div>
@@ -238,42 +250,100 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
           ) : (
             <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
           )}
-          {toastMsg.text}
+          <span>{toastMsg.text}</span>
         </div>
       )}
 
       {loading ? (
         <Skeleton className="h-64 w-full" />
+      ) : semesters.length === 0 ? (
+        <div className="lms-card p-8 text-center text-xs text-slate-400">
+          No semesters configured yet. Click &ldquo;Create Semester&rdquo; to add one.
+        </div>
       ) : (
-        <div className="lms-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
-                <tr>
-                  <th className="p-4">Academic Level</th>
-                  <th className="p-4">Semester</th>
-                  <th className="p-4 text-center">Enrollment Mode</th>
-                  <th className="p-4 text-center">Assigned Courses</th>
-                  <th className="p-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {semesters.length === 0 ? (
+        <>
+          {/* Mobile Cards View */}
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {semesters.map((sem) => (
+              <div key={sem.id} className="lms-card p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <Badge variant="blue">{sem.level?.name || 'Level'}</Badge>
+                    <h3 className="text-sm font-bold text-white truncate">
+                      {formatSemesterLabel(sem)}
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(sem)}
+                      className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                      title="Edit Semester"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSemester(sem.id, sem.name)}
+                      className="p-2 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-500/20 transition cursor-pointer"
+                      title="Delete Semester"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleMode(sem)}
+                    className="inline-flex items-center gap-1.5 focus:outline-none cursor-pointer"
+                    title="Click to toggle enrollment mode"
+                  >
+                    {sem.enrollment_mode === 'Automatic' ? (
+                      <span className="text-emerald-400 font-semibold flex items-center gap-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1 rounded-full border border-emerald-500/30 text-xs transition">
+                        <ToggleRight className="w-4 h-4 text-emerald-400" /> Automatic
+                      </span>
+                    ) : (
+                      <span className="text-amber-300 font-semibold flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 text-xs transition">
+                        <ToggleLeft className="w-4 h-4 text-amber-400" /> Manual Selection
+                      </span>
+                    )}
+                  </button>
+
+                  <span className="inline-flex items-center gap-1 text-slate-300 font-medium">
+                    <BookOpen className="w-3.5 h-3.5 text-[var(--blue-glow)]" />{' '}
+                    {formatCourseCount(sem.courseCount || 0)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop / Tablet Table View */}
+          <div className="hidden md:block lms-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-300">
+                <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-slate-400">
-                      No semesters configured yet. Click &ldquo;Create Semester&rdquo; to add one.
-                    </td>
+                    <th className="p-4">Academic Level</th>
+                    <th className="p-4">Semester</th>
+                    <th className="p-4 text-center">Enrollment Mode</th>
+                    <th className="p-4 text-center">Assigned Courses</th>
+                    <th className="p-4 text-right">Actions</th>
                   </tr>
-                ) : (
-                  semesters.map((sem) => (
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {semesters.map((sem) => (
                     <tr key={sem.id} className="hover:bg-slate-800/40 transition">
-                      <td className="p-4 font-bold text-white">
+                      <td className="p-4 font-bold text-white whitespace-nowrap">
                         <Badge variant="blue">{sem.level?.name || 'Level'}</Badge>
                       </td>
-                      <td className="p-4 font-medium text-slate-200">
-                        {sem.name} (Semester {sem.semester_number})
+                      <td className="p-4 font-medium text-slate-200 whitespace-nowrap">
+                        {formatSemesterLabel(sem)}
                       </td>
-                      <td className="p-4 text-center">
+                      <td className="p-4 text-center whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => handleToggleMode(sem)}
@@ -291,13 +361,13 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
                           )}
                         </button>
                       </td>
-                      <td className="p-4 text-center">
+                      <td className="p-4 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-slate-300 font-medium">
                           <BookOpen className="w-3.5 h-3.5 text-[var(--blue-glow)]" />{' '}
-                          {sem.courseCount || 0} Courses
+                          {formatCourseCount(sem.courseCount || 0)}
                         </span>
                       </td>
-                      <td className="p-4 text-right">
+                      <td className="p-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
@@ -318,20 +388,30 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingSemester ? `Edit Semester (${editingSemester.name})` : 'Create Semester'}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="semester-modal-form" isLoading={submitting}>
+              {editingSemester ? 'Update Semester' : 'Create Semester'}
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleSaveSemester} className="space-y-4">
+        <form id="semester-modal-form" onSubmit={handleSaveSemester} className="space-y-4">
           {formError && (
             <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium">
               {formError}
@@ -345,7 +425,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
             <select
               value={levelIdInput}
               onChange={(e) => setLevelIdInput(e.target.value)}
-              className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+              className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
             >
               {levels.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -363,7 +443,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
             onChange={(e) => setNameInput(e.target.value)}
           />
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
                 Semester Number
@@ -371,7 +451,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
               <select
                 value={numberInput}
                 onChange={(e) => setNumberInput(Number(e.target.value))}
-                className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+                className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
               >
                 <option value={1}>1 - Semester 1</option>
                 <option value={2}>2 - Semester 2</option>
@@ -385,21 +465,12 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
               <select
                 value={modeInput}
                 onChange={(e) => setModeInput(e.target.value as EnrollmentMode)}
-                className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+                className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
               >
                 <option value="Automatic">Automatic (Auto-enroll all students)</option>
                 <option value="Manual">Manual (Students choose courses)</option>
               </select>
             </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              {editingSemester ? 'Update Semester' : 'Create Semester'}
-            </Button>
           </div>
         </form>
       </Modal>

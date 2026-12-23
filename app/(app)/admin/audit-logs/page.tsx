@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { Modal } from '@/components/ui/Modal'
+import { Button } from '@/components/ui/Button'
 import {
   Shield,
   ShieldAlert,
@@ -136,7 +138,7 @@ export default function AuditLogsAdminPage() {
   }
 
   return (
-    <div suppressHydrationWarning className="space-y-6 p-6">
+    <div dir="rtl" suppressHydrationWarning className="space-y-6">
       {/* Top Banner Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/60 p-6 rounded-2xl border border-slate-800 backdrop-blur-xl">
         <div className="flex items-center gap-3">
@@ -273,29 +275,40 @@ export default function AuditLogsAdminPage() {
       </div>
 
       {/* Detail Modal for Log Inspection */}
-      {selectedLog && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-4 text-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-              <h3 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-                <Shield className="w-5 h-5 text-indigo-400" />
-                تفاصيل السجل الأمني
-              </h3>
-              <button
-                onClick={() => setSelectedLog(null)}
-                className="text-slate-400 hover:text-slate-200 text-sm font-semibold"
-              >
-                إغلاق ✕
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 text-xs bg-slate-950 p-4 rounded-xl border border-slate-800">
-              <div><span className="text-slate-500">المستخدم:</span> {selectedLog.user_email || 'غير معرف'}</div>
-              <div><span className="text-slate-500">عنوان IP:</span> {selectedLog.ip_address || '127.0.0.1'}</div>
-              <div><span className="text-slate-500">الجدول:</span> {selectedLog.table_name}</div>
-              <div><span className="text-slate-500">العملية:</span> {selectedLog.operation}</div>
-              <div><span className="text-slate-500">الخطورة:</span> {selectedLog.severity}</div>
-              <div><span className="text-slate-500">الحالة:</span> {selectedLog.status}</div>
+      <Modal
+        isOpen={!!selectedLog}
+        onClose={() => setSelectedLog(null)}
+        title="تفاصيل السجل الأمني"
+        maxWidth="max-w-2xl"
+        footer={
+          <Button variant="secondary" type="button" onClick={() => setSelectedLog(null)}>
+            إغلاق
+          </Button>
+        }
+      >
+        {selectedLog && (
+          <div dir="rtl" className="space-y-4 text-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-950 p-4 rounded-xl border border-slate-800">
+              <div className="break-all">
+                <span className="text-slate-500">المستخدم:</span>{' '}
+                {selectedLog.user_email || 'غير معرف'}
+              </div>
+              <div className="font-mono">
+                <span className="text-slate-500">عنوان IP:</span>{' '}
+                {selectedLog.ip_address || '127.0.0.1'}
+              </div>
+              <div>
+                <span className="text-slate-500">الجدول:</span> {selectedLog.table_name}
+              </div>
+              <div>
+                <span className="text-slate-500">العملية:</span> {selectedLog.operation}
+              </div>
+              <div>
+                <span className="text-slate-500">الخطورة:</span> {selectedLog.severity}
+              </div>
+              <div>
+                <span className="text-slate-500">الحالة:</span> {selectedLog.status}
+              </div>
             </div>
 
             {selectedLog.error_message && (
@@ -307,8 +320,13 @@ export default function AuditLogsAdminPage() {
 
             {selectedLog.old_values && (
               <div>
-                <span className="text-xs font-semibold text-slate-400 block mb-1">البيانات السابقة (Old Values):</span>
-                <pre className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono text-amber-300 overflow-x-auto">
+                <span className="text-xs font-semibold text-slate-400 block mb-1">
+                  البيانات السابقة (Old Values):
+                </span>
+                <pre
+                  dir="ltr"
+                  className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono text-amber-300 overflow-x-auto"
+                >
                   {JSON.stringify(selectedLog.old_values, null, 2)}
                 </pre>
               </div>
@@ -316,15 +334,20 @@ export default function AuditLogsAdminPage() {
 
             {selectedLog.new_values && (
               <div>
-                <span className="text-xs font-semibold text-slate-400 block mb-1">البيانات الجديدة (New Values):</span>
-                <pre className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
+                <span className="text-xs font-semibold text-slate-400 block mb-1">
+                  البيانات الجديدة (New Values):
+                </span>
+                <pre
+                  dir="ltr"
+                  className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto"
+                >
                   {JSON.stringify(selectedLog.new_values, null, 2)}
                 </pre>
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   )
 }

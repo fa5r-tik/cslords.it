@@ -843,7 +843,7 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
 
       {/* TAB 1: MATERIALS (FOLDERS & EXTERNAL GOOGLE DRIVE FILES) */}
       {activeTab === 'materials' && (
-        <div className="space-y-5 max-h-[72vh] overflow-y-auto pr-1">
+        <div className="space-y-5">
           {materialsSchemaMissing ? (
             <div className="p-5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 space-y-2 text-xs">
               <p className="font-bold flex items-center gap-2 text-sm">
@@ -1274,7 +1274,7 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
               </Button>
             </div>
           ) : (
-            <div className="max-h-[65vh] overflow-y-auto space-y-4 pr-1">
+            <div className="space-y-4">
               {weeks.map((week, idx) => {
                 const weekLessons = lessons.filter((l) => l.week_id === week.id)
                 const weekAssignments = assignments.filter((a) => a.week_id === week.id)
@@ -1733,8 +1733,18 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         isOpen={!!renamingFolder}
         onClose={() => setRenamingFolder(null)}
         title="Rename Folder"
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setRenamingFolder(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="ccm-rename-folder-form" isLoading={submitting}>
+              Save
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleRenameFolderSubmit} className="space-y-4">
+        <form id="ccm-rename-folder-form" onSubmit={handleRenameFolderSubmit} className="space-y-4">
           <Input
             label="Folder Name"
             required
@@ -1746,14 +1756,6 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
             value={renameFolderAr}
             onChange={(e) => setRenameFolderAr(e.target.value)}
           />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setRenamingFolder(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              Save
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -1762,8 +1764,18 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         isOpen={!!renamingFile}
         onClose={() => setRenamingFile(null)}
         title="Edit Material File"
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setRenamingFile(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="ccm-rename-file-form" isLoading={submitting}>
+              Save
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleRenameFileSubmit} className="space-y-4">
+        <form id="ccm-rename-file-form" onSubmit={handleRenameFileSubmit} className="space-y-4">
           <Input
             label="File Name"
             required
@@ -1775,14 +1787,6 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
             value={renameFileDesc}
             onChange={(e) => setRenameFileDesc(e.target.value)}
           />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setRenamingFile(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              Save
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -1791,15 +1795,25 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         isOpen={isWeekModalOpen}
         onClose={() => setIsWeekModalOpen(false)}
         title={editingWeek ? 'Edit Week' : 'Add Week'}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsWeekModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="ccm-week-form" isLoading={submitting}>
+              Save
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={saveWeek} className="space-y-4">
+        <form id="ccm-week-form" onSubmit={saveWeek} className="space-y-4">
           <Input
             label="Week Title"
             required
             value={weekTitle}
             onChange={(e) => setWeekTitle(e.target.value)}
           />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Start Date"
               type="date"
@@ -1822,14 +1836,6 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
             />
             Visible to Students
           </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setIsWeekModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              Save
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -1838,14 +1844,24 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         isOpen={isLessonModalOpen}
         onClose={() => setIsLessonModalOpen(false)}
         title={editingLesson ? 'Edit Lesson' : 'Add Lesson'}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsLessonModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="ccm-lesson-form" isLoading={submitting}>
+              Save
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={saveLesson} className="space-y-4 max-h-[80vh] overflow-y-auto pr-1">
+        <form id="ccm-lesson-form" onSubmit={saveLesson} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Target Week</label>
             <select
               value={lessonWeekId}
               onChange={(e) => setLessonWeekId(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white"
             >
               <option value="">-- No Week --</option>
               {weeks.map((w) => (
@@ -1858,7 +1874,7 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
 
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Component Type</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="flex items-center justify-center gap-1.5 p-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-medium text-white cursor-pointer hover:border-[var(--blue-glow)]">
                 <input
                   type="radio"
@@ -1928,7 +1944,7 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
               rows={4}
               value={lessonContent}
               onChange={(e) => setLessonContent(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white"
             />
           </div>
           <Input
@@ -1936,14 +1952,6 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
             value={lessonVideo}
             onChange={(e) => setLessonVideo(e.target.value)}
           />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setIsLessonModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              Save
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -1952,14 +1960,28 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         isOpen={isAssignmentModalOpen}
         onClose={() => setIsAssignmentModalOpen(false)}
         title={editingAssignment ? 'Edit Assignment' : 'Add Assignment'}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => setIsAssignmentModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="ccm-assignment-form" isLoading={submitting}>
+              Save
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={saveAssignment} className="space-y-4 max-h-[80vh] overflow-y-auto pr-1">
+        <form id="ccm-assignment-form" onSubmit={saveAssignment} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Target Week</label>
             <select
               value={assignmentWeekId}
               onChange={(e) => setAssignmentWeekId(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white"
             >
               <option value="">-- No Week --</option>
               {weeks.map((w) => (
@@ -1972,7 +1994,7 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
 
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Component Type</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="flex items-center justify-center gap-1.5 p-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-medium text-white cursor-pointer hover:border-[var(--blue-glow)]">
                 <input
                   type="radio"
@@ -2035,10 +2057,10 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
               rows={3}
               value={assignmentDesc}
               onChange={(e) => setAssignmentDesc(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Due Date"
               type="date"
@@ -2051,18 +2073,6 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
               value={assignmentScore}
               onChange={(e) => setAssignmentScore(Number(e.target.value))}
             />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              variant="secondary"
-              type="button"
-              onClick={() => setIsAssignmentModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              Save
-            </Button>
           </div>
         </form>
       </Modal>

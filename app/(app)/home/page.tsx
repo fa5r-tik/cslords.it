@@ -261,7 +261,7 @@ export default function HomePage() {
         onClose={() => setIsAnnouncementsModalOpen(false)}
         title="Site Announcements"
       >
-        <div className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
+        <div className="space-y-3">
           {announcements.map((item) => (
             <div
               key={item.id}

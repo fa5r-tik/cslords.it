@@ -1051,8 +1051,18 @@ export default function CourseDetailPage() {
         isOpen={isLessonModalOpen}
         onClose={() => setIsLessonModalOpen(false)}
         title="Add New Lesson"
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsLessonModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="course-lesson-form" isLoading={submittingLesson}>
+              Save Lesson
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleCreateLesson} className="space-y-4 max-h-[80vh] overflow-y-auto pr-2">
+        <form id="course-lesson-form" onSubmit={handleCreateLesson} className="space-y-4">
           {courseWeeks.length > 0 && (
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
@@ -1075,7 +1085,7 @@ export default function CourseDetailPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Component Type</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="flex items-center justify-center gap-1.5 p-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-medium text-white cursor-pointer hover:border-[var(--blue-glow)]">
                 <input
                   type="radio"
@@ -1157,14 +1167,6 @@ export default function CourseDetailPage() {
             value={lessonVideoUrl}
             onChange={(e) => setLessonVideoUrl(e.target.value)}
           />
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button variant="secondary" type="button" onClick={() => setIsLessonModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submittingLesson}>
-              Save Lesson
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -1173,10 +1175,25 @@ export default function CourseDetailPage() {
         isOpen={isAssignmentModalOpen}
         onClose={() => setIsAssignmentModalOpen(false)}
         title="Create Course Assignment"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => setIsAssignmentModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="course-assignment-form" isLoading={submittingAssignment}>
+              Publish Assignment
+            </Button>
+          </>
+        }
       >
         <form
+          id="course-assignment-form"
           onSubmit={handleCreateAssignment}
-          className="space-y-4 max-h-[80vh] overflow-y-auto pr-2"
+          className="space-y-4"
         >
           {courseWeeks.length > 0 && (
             <div>
@@ -1200,7 +1217,7 @@ export default function CourseDetailPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Component Type</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="flex items-center justify-center gap-1.5 p-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-medium text-white cursor-pointer hover:border-[var(--blue-glow)]">
                 <input
                   type="radio"
@@ -1270,7 +1287,7 @@ export default function CourseDetailPage() {
               className="w-full bg-[var(--bg-primary)]/40 backdrop-blur-md border border-[var(--blue-border)]/40 rounded-lg p-3 text-xs text-white placeholder-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--blue-border)]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Due Date"
               type="date"
@@ -1283,18 +1300,6 @@ export default function CourseDetailPage() {
               value={assignmentMaxScore}
               onChange={(e) => setAssignmentMaxScore(Number(e.target.value))}
             />
-          </div>
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button
-              variant="secondary"
-              type="button"
-              onClick={() => setIsAssignmentModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submittingAssignment}>
-              Publish Assignment
-            </Button>
           </div>
         </form>
       </Modal>

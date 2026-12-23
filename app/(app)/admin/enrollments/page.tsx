@@ -178,31 +178,80 @@ export default function AdminEnrollmentsPage() {
           </div>
         </div>
 
-        {/* Enrollments table */}
+        {/* Enrollments view */}
         {loading ? (
           <Skeleton className="h-64 w-full" />
+        ) : filteredEnrollments.length === 0 ? (
+          <div className="lms-card p-8 text-center text-xs text-slate-400">
+            No enrollment records found.
+          </div>
         ) : (
-          <div className="lms-card overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-300">
-                <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
-                  <tr>
-                    <th className="p-4">Student</th>
-                    <th className="p-4">Student ID</th>
-                    <th className="p-4">Enrolled Course</th>
-                    <th className="p-4">Date Enrolled</th>
-                    <th className="p-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {filteredEnrollments.length === 0 ? (
+          <>
+            {/* Mobile Cards View */}
+            <div className="grid grid-cols-1 gap-3 md:hidden">
+              {filteredEnrollments.map((e) => (
+                <div key={e.id} className="lms-card p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-white text-sm truncate">
+                        {e.student?.full_name || 'Student'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">{e.student?.email}</p>
+                    </div>
+                    {e.student?.student_id && (
+                      <Badge variant="blue">ID: {e.student.student_id}</Badge>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs">
+                    <BookOpen className="w-4 h-4 text-[var(--blue-glow)] shrink-0" />
+                    <span className="font-semibold text-white truncate">
+                      {e.course?.title || 'Course'}
+                    </span>
+                    {e.course?.code && (
+                      <span className="text-[10px] text-slate-400 shrink-0">
+                        ({e.course.code})
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-800/70 text-[11px]">
+                    <span className="text-slate-400">
+                      {new Date(e.created_at).toLocaleDateString()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleDeleteEnrollment(
+                          e.id,
+                          e.student?.full_name || 'Student',
+                          e.course?.title || 'Course'
+                        )
+                      }
+                      className="text-xs text-red-400 hover:text-red-300 font-semibold hover:underline cursor-pointer"
+                    >
+                      Unenroll
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop / Tablet Table View */}
+            <div className="hidden md:block lms-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400">
-                        No enrollment records found.
-                      </td>
+                      <th className="p-4">Student</th>
+                      <th className="p-4">Student ID</th>
+                      <th className="p-4">Enrolled Course</th>
+                      <th className="p-4">Date Enrolled</th>
+                      <th className="p-4 text-right">Actions</th>
                     </tr>
-                  ) : (
-                    filteredEnrollments.map((e) => (
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {filteredEnrollments.map((e) => (
                       <tr key={e.id} className="hover:bg-slate-800/40 transition">
                         <td className="p-4">
                           <p className="font-bold text-white text-sm">
@@ -210,7 +259,7 @@ export default function AdminEnrollmentsPage() {
                           </p>
                           <p className="text-[10px] text-slate-400">{e.student?.email}</p>
                         </td>
-                        <td className="p-4 font-mono font-bold text-white">
+                        <td className="p-4 font-mono font-bold text-white whitespace-nowrap">
                           {e.student?.student_id ? (
                             <Badge variant="blue">ID: {e.student.student_id}</Badge>
                           ) : (
@@ -228,11 +277,12 @@ export default function AdminEnrollmentsPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="p-4 text-slate-400">
+                        <td className="p-4 text-slate-400 whitespace-nowrap">
                           {new Date(e.created_at).toLocaleDateString()}
                         </td>
-                        <td className="p-4 text-right">
+                        <td className="p-4 text-right whitespace-nowrap">
                           <button
+                            type="button"
                             onClick={() =>
                               handleDeleteEnrollment(
                                 e.id,
@@ -240,18 +290,18 @@ export default function AdminEnrollmentsPage() {
                                 e.course?.title || 'Course'
                               )
                             }
-                            className="text-xs text-red-400 hover:text-red-300 font-semibold hover:underline"
+                            className="text-xs text-red-400 hover:text-red-300 font-semibold hover:underline cursor-pointer"
                           >
                             Unenroll
                           </button>
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
     </RoleGuard>

@@ -279,8 +279,18 @@ export default function CourseDiscussionsPage() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Start Discussion Thread"
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="new-discussion-form" isLoading={submittingThread}>
+              Post Thread
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleCreateThread} className="space-y-4">
+        <form id="new-discussion-form" onSubmit={handleCreateThread} className="space-y-4">
           <Input
             label="Thread Title"
             required
@@ -301,15 +311,6 @@ export default function CourseDiscussionsPage() {
               onChange={(e) => setNewContent(e.target.value)}
               className="w-full bg-[var(--bg-primary)]/40 backdrop-blur-md border border-[var(--blue-border)]/40 rounded-lg p-3 text-xs text-white placeholder-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--blue-border)]"
             />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submittingThread}>
-              Post Thread
-            </Button>
           </div>
         </form>
       </Modal>

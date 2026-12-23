@@ -518,34 +518,124 @@ function AdminCoursesWorkspace() {
             </Button>
           </div>
 
-          {/* Courses Table */}
+          {/* Courses View: Mobile Cards + Desktop Table */}
           {loading ? (
             <Skeleton className="h-64 w-full" />
+          ) : filteredCourses.length === 0 ? (
+            <div className="lms-card p-8 text-center text-xs text-slate-400">
+              No courses match the selected filters.
+            </div>
           ) : (
-            <div className="lms-card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
-                    <tr>
-                      <th className="p-4">Code</th>
-                      <th className="p-4">Title & Category</th>
-                      <th className="p-4">Level & Semester</th>
-                      <th className="p-4">Assigned Doctor</th>
-                      <th className="p-4 text-center">Status</th>
-                      <th className="p-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {filteredCourses.length === 0 ? (
+            <>
+              {/* Mobile Cards View */}
+              <div className="grid grid-cols-1 gap-3 md:hidden">
+                {filteredCourses.map((c) => (
+                  <div key={c.id} className="lms-card p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {c.code && <Badge variant="blue">{c.code}</Badge>}
+                          <span className="text-[10px] text-slate-400">
+                            {c.category || 'General CS'}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-white truncate">{c.title}</h3>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={togglingCourseId === c.id}
+                        onClick={() => handleQuickToggleActive(c)}
+                        title="Click to toggle course visibility"
+                        className="shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {c.is_active ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/30 text-[10px] font-bold">
+                            <Check className="w-3 h-3" /> Active
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-slate-300 bg-slate-800 px-2.5 py-1 rounded-full border border-slate-700 text-[10px] font-bold">
+                            <X className="w-3 h-3" /> Hidden
+                          </span>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                      <span>
+                        {c.semester?.level?.name ||
+                          (c.academic_year ? `Year ${c.academic_year}` : 'Unassigned')}
+                        {c.semester?.name ? ` • ${c.semester.name}` : ''}
+                      </span>
+                      <span className="flex items-center gap-1 text-slate-400">
+                        <User className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        {c.doctor?.full_name || 'Dr. Unassigned'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+                      <div className="flex gap-1.5 flex-wrap">
+                        {c.has_tutorial && (
+                          <span className="text-[9px] font-bold text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">
+                            Tutorial (🎓)
+                          </span>
+                        )}
+                        {c.has_lab && (
+                          <span className="text-[9px] font-bold text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/30">
+                            Lab (💻)
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setManagingContentCourseId(c.id)}
+                          className="p-1.5 rounded-lg text-[var(--blue-glow)] hover:text-white hover:bg-[var(--blue-glow)]/20 transition cursor-pointer"
+                          title="Manage Content"
+                        >
+                          <Calendar className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(c)}
+                          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                          title="Edit Course"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourse(c.id, c.title)}
+                          className="p-1.5 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-500/20 transition cursor-pointer"
+                          title="Delete Course"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop / Tablet Table View */}
+              <div className="hidden md:block lms-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-slate-300">
+                    <thead className="bg-[var(--bg-primary)]/70 backdrop-blur-md text-[var(--blue-glow)] uppercase font-semibold border-b border-[var(--blue-border)]/40">
                       <tr>
-                        <td colSpan={6} className="p-8 text-center text-slate-400">
-                          No courses match the selected filters.
-                        </td>
+                        <th className="p-4">Code</th>
+                        <th className="p-4">Title &amp; Category</th>
+                        <th className="p-4">Level &amp; Semester</th>
+                        <th className="p-4">Assigned Doctor</th>
+                        <th className="p-4 text-center">Status</th>
+                        <th className="p-4 text-right">Actions</th>
                       </tr>
-                    ) : (
-                      filteredCourses.map((c) => (
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {filteredCourses.map((c) => (
                         <tr key={c.id} className="hover:bg-slate-800/40 transition">
-                          <td className="p-4 font-mono font-bold text-white">
+                          <td className="p-4 font-mono font-bold text-white whitespace-nowrap">
                             {c.code ? <Badge variant="blue">{c.code}</Badge> : '—'}
                           </td>
                           <td className="p-4">
@@ -566,7 +656,7 @@ function AdminCoursesWorkspace() {
                               )}
                             </div>
                           </td>
-                          <td className="p-4">
+                          <td className="p-4 whitespace-nowrap">
                             <p className="font-semibold text-slate-200">
                               {c.semester?.level?.name ||
                                 (c.academic_year ? `Year ${c.academic_year}` : 'Unassigned')}
@@ -575,13 +665,13 @@ function AdminCoursesWorkspace() {
                               {c.semester?.name || 'No Semester'}
                             </p>
                           </td>
-                          <td className="p-4">
+                          <td className="p-4 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 font-medium text-slate-200">
                               <User className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                               <span>{c.doctor?.full_name || 'Dr. Unassigned'}</span>
                             </div>
                           </td>
-                          <td className="p-4 text-center">
+                          <td className="p-4 text-center whitespace-nowrap">
                             <button
                               type="button"
                               disabled={togglingCourseId === c.id}
@@ -600,7 +690,7 @@ function AdminCoursesWorkspace() {
                               )}
                             </button>
                           </td>
-                          <td className="p-4 text-right">
+                          <td className="p-4 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
@@ -629,28 +719,38 @@ function AdminCoursesWorkspace() {
                             </div>
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           <Modal
             isOpen={isModalOpen}
             onClose={() => setIsModalOpen(false)}
             title={editingCourse ? `Edit Course (${editingCourse.title})` : 'Create New Course'}
+            footer={
+              <>
+                <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" form="admin-course-form" isLoading={submitting}>
+                  {editingCourse ? 'Update Course' : 'Publish Course'}
+                </Button>
+              </>
+            }
           >
-            <form onSubmit={handleSaveCourse} className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+            <form id="admin-course-form" onSubmit={handleSaveCourse} className="space-y-4">
               {formError && (
                 <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium">
                   {formError}
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
                   <Input
                     label="Course Title"
                     required
@@ -677,7 +777,7 @@ function AdminCoursesWorkspace() {
                   placeholder="Detailed summary of course objectives..."
                   value={descriptionInput}
                   onChange={(e) => setDescriptionInput(e.target.value)}
-                  className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[var(--blue-border)]"
+                  className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-[var(--blue-border)]"
                 />
               </div>
 
@@ -701,7 +801,7 @@ function AdminCoursesWorkspace() {
                 <select
                   value={doctorIdInput}
                   onChange={(e) => setDoctorIdInput(e.target.value)}
-                  className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+                  className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
                 >
                   <option value="">-- Select Doctor --</option>
                   {doctors.map((d) => (
@@ -712,7 +812,7 @@ function AdminCoursesWorkspace() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
                   label="Category"
                   placeholder="e.g. Computer Science"
@@ -727,7 +827,7 @@ function AdminCoursesWorkspace() {
                   <select
                     value={levelInput}
                     onChange={(e) => setLevelInput(e.target.value as CourseLevel)}
-                    className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+                    className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
                   >
                     <option value="beginner">Beginner</option>
                     <option value="intermediate">Intermediate</option>
@@ -746,7 +846,7 @@ function AdminCoursesWorkspace() {
               {/* Course Components & Visibility Toggles */}
               <div className="p-3.5 rounded-xl bg-[var(--bg-primary)]/40 border border-[var(--blue-border)]/40 space-y-3">
                 <p className="text-xs font-bold text-white uppercase tracking-wider">
-                  Course Components & Visibility
+                  Course Components &amp; Visibility
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -795,15 +895,6 @@ function AdminCoursesWorkspace() {
                     {isActiveInput ? 'Active & Visible' : 'Hidden (Draft)'}
                   </button>
                 </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-                <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" isLoading={submitting}>
-                  {editingCourse ? 'Update Course' : 'Publish Course'}
-                </Button>
               </div>
             </form>
           </Modal>

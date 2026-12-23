@@ -191,76 +191,210 @@ export default function AdminAnnouncementsPage() {
           </Button>
         </div>
 
-        <div className="lms-card overflow-hidden">
+        <div className="space-y-4">
           {loading ? (
-            <div className="p-10 text-center text-sm text-[var(--text-secondary)]">Loading announcements...</div>
+            <div className="lms-card p-10 text-center text-sm text-[var(--text-secondary)]">
+              Loading announcements...
+            </div>
           ) : announcements.length === 0 ? (
-            <div className="p-10 text-center text-sm text-[var(--text-secondary)] flex flex-col items-center gap-2">
+            <div className="lms-card p-10 text-center text-sm text-[var(--text-secondary)] flex flex-col items-center gap-2">
               <AlertCircle className="w-8 h-8 opacity-50" />
               No announcements found. Create one to get started.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-[var(--text-secondary)]">
-                <thead className="text-xs uppercase bg-[var(--bg-secondary)] text-[var(--text-primary)] border-b border-[var(--blue-border)]/30">
-                  <tr>
-                    <th className="px-4 py-3">Title</th>
-                    <th className="px-4 py-3">Category</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Pinned</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {announcements.map((item) => (
-                    <tr key={item.id} className="border-b border-[var(--blue-border)]/10 hover:bg-[var(--bg-secondary)]/30 transition-colors">
-                      <td className="px-4 py-3 font-medium text-white flex items-center gap-2">
-                        {item.pinned && <Pin className="w-3 h-3 text-amber-400" />}
-                        {item.title || <span className="text-slate-500 italic">(Untitled)</span>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getCategoryColor(item.category)}`}>
-                          {item.category}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                          item.status === 'Published' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                          item.status === 'Archived' ? 'bg-gray-500/10 text-gray-400 border-gray-500/30' :
-                          'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                        }`}>
-                          {item.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          onClick={() => handleTogglePin(item)}
-                          className={`p-1.5 rounded-lg transition-colors ${
-                            item.pinned ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30' : 'bg-[var(--bg-primary)] text-slate-500 hover:text-white'
-                          }`}
+            <>
+              {/* Mobile Cards View */}
+              <div className="grid grid-cols-1 gap-3 md:hidden">
+                {announcements.map((item) => (
+                  <div key={item.id} className="lms-card p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1.5 min-w-0">
+                        <p className="font-semibold text-sm text-white flex items-center gap-1.5">
+                          {item.pinned && <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                          <span className="truncate">{item.title || '(Untitled)'}</span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getCategoryColor(
+                              item.category
+                            )}`}
+                          >
+                            {item.category}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              item.status === 'Published'
+                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                                : item.status === 'Archived'
+                                ? 'bg-gray-500/10 text-gray-400 border-gray-500/30'
+                                : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePin(item)}
+                        className={`p-1.5 rounded-lg transition-colors shrink-0 ${
+                          item.pinned
+                            ? 'bg-amber-500/20 text-amber-400'
+                            : 'bg-[var(--bg-primary)] text-slate-500'
+                        }`}
+                        title="Toggle Pin"
+                      >
+                        <Pin className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/70">
+                      <button
+                        type="button"
+                        onClick={() => handlePreview(item)}
+                        className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-[var(--blue-glow)] transition-colors"
+                        title="Preview"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePublish(item)}
+                        className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-emerald-400 transition-colors"
+                        title={item.status === 'Published' ? 'Unpublish' : 'Publish'}
+                      >
+                        {item.status === 'Published' ? (
+                          <Archive className="w-4 h-4" />
+                        ) : (
+                          <CheckCircle className="w-4 h-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(item)}
+                        className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-amber-400 transition-colors"
+                        title="Edit"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-red-400 transition-colors"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop / Tablet Table View */}
+              <div className="hidden md:block lms-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm text-[var(--text-secondary)]">
+                    <thead className="text-xs uppercase bg-[var(--bg-secondary)] text-[var(--text-primary)] border-b border-[var(--blue-border)]/30">
+                      <tr>
+                        <th className="px-4 py-3">Title</th>
+                        <th className="px-4 py-3">Category</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Pinned</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {announcements.map((item) => (
+                        <tr
+                          key={item.id}
+                          className="border-b border-[var(--blue-border)]/10 hover:bg-[var(--bg-secondary)]/30 transition-colors"
                         >
-                          <Pin className="w-4 h-4" />
-                        </button>
-                      </td>
-                      <td className="px-4 py-3 text-right space-x-2">
-                        <button onClick={() => handlePreview(item)} className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-[var(--blue-glow)] hover:bg-[var(--blue-glow)]/10 transition-colors" title="Preview">
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleTogglePublish(item)} className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors" title={item.status === 'Published' ? 'Unpublish' : 'Publish'}>
-                          {item.status === 'Published' ? <Archive className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
-                        </button>
-                        <button onClick={() => handleEdit(item)} className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 transition-colors" title="Edit">
-                          <Edit className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleDelete(item.id)} className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors" title="Delete">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          <td className="px-4 py-3 font-medium text-white">
+                            <div className="flex items-center gap-2">
+                              {item.pinned && <Pin className="w-3 h-3 text-amber-400 shrink-0" />}
+                              <span>{item.title || <span className="text-slate-500 italic">(Untitled)</span>}</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getCategoryColor(
+                                item.category
+                              )}`}
+                            >
+                              {item.category}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                item.status === 'Published'
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                                  : item.status === 'Archived'
+                                  ? 'bg-gray-500/10 text-gray-400 border-gray-500/30'
+                                  : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePin(item)}
+                              className={`p-1.5 rounded-lg transition-colors ${
+                                item.pinned
+                                  ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30'
+                                  : 'bg-[var(--bg-primary)] text-slate-500 hover:text-white'
+                              }`}
+                            >
+                              <Pin className="w-4 h-4" />
+                            </button>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => handlePreview(item)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-[var(--blue-glow)] hover:bg-[var(--blue-glow)]/10 transition-colors"
+                              title="Preview"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePublish(item)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+                              title={item.status === 'Published' ? 'Unpublish' : 'Publish'}
+                            >
+                              {item.status === 'Published' ? (
+                                <Archive className="w-4 h-4" />
+                              ) : (
+                                <CheckCircle className="w-4 h-4" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(item)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                              title="Edit"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(item.id)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-primary)] text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
           )}
         </div>
 
@@ -269,8 +403,18 @@ export default function AdminAnnouncementsPage() {
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           title={editingId ? 'Edit Announcement' : 'Create Announcement'}
+          footer={
+            <>
+              <Button type="button" variant="ghost" onClick={() => setIsModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="admin-announcement-form" isLoading={isSubmitting}>
+                {editingId ? 'Save Changes' : 'Create Announcement'}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form id="admin-announcement-form" onSubmit={handleSubmit} className="space-y-4">
             <Input
               label="Title"
               value={title}
@@ -366,15 +510,6 @@ export default function AdminAnnouncementsPage() {
               <label htmlFor="pinned" className="text-sm font-medium text-white select-none cursor-pointer">
                 Pin this announcement to the top
               </label>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-4">
-              <Button type="button" variant="ghost" onClick={() => setIsModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" isLoading={isSubmitting}>
-                {editingId ? 'Save Changes' : 'Create Announcement'}
-              </Button>
             </div>
           </form>
         </Modal>
