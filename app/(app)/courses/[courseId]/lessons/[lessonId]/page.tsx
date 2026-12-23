@@ -1,82 +1,111 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import {
-  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  PlayCircle,
   ArrowLeft,
 } from 'lucide-react'
+
+interface LessonDetail {
+  id: string
+  course_id: string
+  title: string
+  description: string | null
+  content: string | null
+  video_url: string | null
+  order_index: number
+}
+
+interface LessonNavItem {
+  id: string
+  title: string
+  order_index: number
+}
 
 export default function LessonViewPage() {
   const params = useParams()
   const courseId = params.courseId as string
   const lessonId = params.lessonId as string
-  const router = useRouter()
-  const supabase = createClient()
+  const supabase = useMemo(() => createClient(), [])
 
-  const [lesson, setLesson] = useState<any>(null)
-  const [allLessons, setAllLessons] = useState<any[]>([])
+  const [lesson, setLesson] = useState<LessonDetail | null>(null)
+  const [allLessons, setAllLessons] = useState<LessonNavItem[]>([])
   const [userId, setUserId] = useState<string | null>(null)
   const [completed, setCompleted] = useState(false)
   const [loading, setLoading] = useState(true)
   const [updatingProgress, setUpdatingProgress] = useState(false)
 
-  useEffect(() => {
-    loadLessonData()
-  }, [courseId, lessonId])
+  const fetchLessonState = useCallback(async () => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
 
-  async function loadLessonData() {
-    setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) setUserId(user.id)
-
-    // Load current lesson
-    const { data: currentLesson } = await supabase
-      .from('lessons')
-      .select('*')
-      .eq('id', lessonId)
-      .single()
-
-    if (currentLesson) setLesson(currentLesson)
-
-    // Load all course lessons to build navigation order
-    const { data: lessonsList } = await supabase
-      .from('lessons')
-      .select('id, title, order_index')
-      .eq('course_id', courseId)
-      .order('order_index', { ascending: true })
-
-    if (lessonsList) setAllLessons(lessonsList)
-
-    // Check user progress for completion state
-    if (user && lessonsList) {
-      const { data: enrollment } = await supabase
-        .from('enrollments')
-        .select('progress')
+    const [{ data: currentLesson }, { data: lessonsList }] = await Promise.all([
+      supabase.from('lessons').select('*').eq('id', lessonId).single(),
+      supabase
+        .from('lessons')
+        .select('id, title, order_index')
         .eq('course_id', courseId)
-        .eq('student_id', user.id)
-        .single()
+        .order('order_index', { ascending: true }),
+    ])
 
-      if (enrollment) {
+    let isDone = false
+    if (user && lessonsList && lessonsList.length > 0) {
+      const [{ data: scRow }, { data: enrollment }] = await Promise.all([
+        supabase
+          .from('student_courses')
+          .select('progress')
+          .eq('course_id', courseId)
+          .eq('student_id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('enrollments')
+          .select('progress')
+          .eq('course_id', courseId)
+          .eq('student_id', user.id)
+          .maybeSingle(),
+      ])
+
+      const maxProgress = Math.max(scRow?.progress ?? 0, enrollment?.progress ?? 0)
+      if (maxProgress > 0) {
         const currentIndex = lessonsList.findIndex((l) => l.id === lessonId)
         const total = lessonsList.length
         const currentCalculated = Math.round(((currentIndex + 1) / total) * 100)
-        if (enrollment.progress >= currentCalculated) {
-          setCompleted(true)
+        if (maxProgress >= currentCalculated) {
+          isDone = true
         }
       }
     }
 
-    setLoading(false)
-  }
+    return {
+      uid: user?.id ?? null,
+      currentLesson: (currentLesson as LessonDetail | null) ?? null,
+      lessonsList: (lessonsList as LessonNavItem[]) || [],
+      isDone,
+    }
+  }, [courseId, lessonId, supabase])
+
+  useEffect(() => {
+    let active = true
+    fetchLessonState().then((res) => {
+      if (!active) return
+      setUserId(res.uid)
+      setLesson(res.currentLesson)
+      setAllLessons(res.lessonsList)
+      setCompleted(res.isDone)
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [fetchLessonState])
 
   const handleMarkCompleted = async () => {
     if (!userId || !allLessons.length) return
@@ -86,20 +115,39 @@ export default function LessonViewPage() {
     const total = allLessons.length
     const newProgress = Math.round(((currentIndex + 1) / total) * 100)
 
-    const { data: currentEnrollment } = await supabase
-      .from('enrollments')
-      .select('progress')
-      .eq('course_id', courseId)
-      .eq('student_id', userId)
-      .single()
+    const [{ data: currentSc }, { data: currentEnrollment }] = await Promise.all([
+      supabase
+        .from('student_courses')
+        .select('progress')
+        .eq('course_id', courseId)
+        .eq('student_id', userId)
+        .maybeSingle(),
+      supabase
+        .from('enrollments')
+        .select('progress')
+        .eq('course_id', courseId)
+        .eq('student_id', userId)
+        .maybeSingle(),
+    ])
 
-    const updatedValue = Math.max(currentEnrollment?.progress || 0, newProgress)
+    const updatedValue = Math.max(
+      currentSc?.progress ?? 0,
+      currentEnrollment?.progress ?? 0,
+      newProgress
+    )
 
-    await supabase
-      .from('enrollments')
-      .update({ progress: updatedValue })
-      .eq('course_id', courseId)
-      .eq('student_id', userId)
+    await Promise.all([
+      supabase
+        .from('student_courses')
+        .update({ progress: updatedValue })
+        .eq('course_id', courseId)
+        .eq('student_id', userId),
+      supabase
+        .from('enrollments')
+        .update({ progress: updatedValue })
+        .eq('course_id', courseId)
+        .eq('student_id', userId),
+    ])
 
     setCompleted(true)
     setUpdatingProgress(false)

@@ -15,7 +15,7 @@
 
 html, body {
   background-color: var(--bg-primary);
-  background-image: linear-gradient(rgba(3, 7, 18, 0.25), rgba(3, 7, 18, 0.35)), url('/backgrounds/mobile-bg.png');
+  background-image: linear-gradient(rgba(3, 7, 18, 0.58), rgba(3, 7, 18, 0.68)), url('/backgrounds/mobile-bg.png');
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -23,19 +23,20 @@ html, body {
   color: var(--text-primary);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 /* Tablet view (768px - 1023px) */
 @media (min-width: 768px) {
   html, body {
-    background-image: linear-gradient(rgba(3, 7, 18, 0.25), rgba(3, 7, 18, 0.35)), url('/backgrounds/tablet-bg.png');
+    background-image: linear-gradient(rgba(3, 7, 18, 0.58), rgba(3, 7, 18, 0.68)), url('/backgrounds/tablet-bg.png');
   }
 }
 
 /* Desktop view (>= 1024px) */
 @media (min-width: 1024px) {
   html, body {
-    background-image: linear-gradient(rgba(3, 7, 18, 0.25), rgba(3, 7, 18, 0.35)), url('/backgrounds/desktop-bg.png');
+    background-image: linear-gradient(rgba(3, 7, 18, 0.58), rgba(3, 7, 18, 0.68)), url('/backgrounds/desktop-bg.png');
   }
 }
 
@@ -137,18 +138,16 @@ html, body {
   background: var(--red-action);
 }
 
-/* FadeIn animation used across the app */
+/* FadeIn animation used across the app without creating permanent transform containing blocks */
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 .animate-fadeIn {
-  animation: fadeIn 200ms ease-out forwards;
+  animation: fadeIn 180ms ease-out;
 }

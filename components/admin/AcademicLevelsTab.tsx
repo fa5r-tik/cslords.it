@@ -218,8 +218,18 @@ export function AcademicLevelsTab() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={editingLevel ? `Edit Level (${editingLevel.name})` : 'Create Academic Level'}
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="academic-level-form" isLoading={submitting}>
+              {editingLevel ? 'Update Level' : 'Create Level'}
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleSaveLevel} className="space-y-4">
+        <form id="academic-level-form" onSubmit={handleSaveLevel} className="space-y-4">
           {formError && (
             <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium">
               {formError}
@@ -245,17 +255,8 @@ export function AcademicLevelsTab() {
               required
               value={numberInput}
               onChange={(e) => setNumberInput(Number(e.target.value))}
-              className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+              className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
             />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-            <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={submitting}>
-              {editingLevel ? 'Update Level' : 'Create Level'}
-            </Button>
           </div>
         </form>
       </Modal>

@@ -99,35 +99,37 @@ export function NotificationBell() {
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2.5 rounded-full text-slate-300 hover:text-white hover:bg-[var(--bg-secondary)] border border-transparent hover:border-[var(--blue-border)] transition-all duration-200 focus:outline-none"
+        className="relative p-2 rounded-full text-slate-300 hover:text-white hover:bg-[var(--bg-secondary)] border border-transparent hover:border-[var(--blue-border)] transition-all duration-200 focus:outline-none cursor-pointer"
         aria-label="Notifications"
       >
         <Bell className="w-5 h-5 text-[var(--blue-icon)]" />
         {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--red-action)] text-[10px] font-bold text-white shadow-[0_0_8px_var(--red-glow)] animate-pulse">
+          <span className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--red-action)] text-[10px] font-bold text-white shadow-[0_0_8px_var(--red-glow)] animate-pulse">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-[var(--bg-secondary)] border border-[var(--blue-border)] shadow-[0_0_25px_rgba(46,111,217,0.25)] z-50 overflow-hidden animate-fadeIn">
-          <div className="flex items-center justify-between p-4 border-b border-slate-700/60 bg-[var(--bg-primary)]/70">
+        <div className="fixed left-2 right-2 top-[4.25rem] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 max-h-[calc(100dvh-5.5rem)] flex flex-col rounded-xl bg-[var(--bg-secondary)] border border-[var(--blue-border)] shadow-[0_0_25px_rgba(46,111,217,0.25)] z-50 overflow-hidden animate-fadeIn">
+          <div className="shrink-0 flex items-center justify-between p-4 border-b border-slate-700/60 bg-[var(--bg-primary)]/70">
             <h4 className="font-semibold text-white text-sm flex items-center gap-2">
               <Bell className="w-4 h-4 text-[var(--blue-glow)]" /> Notifications
             </h4>
             {unreadCount > 0 && (
               <button
+                type="button"
                 onClick={markAllAsRead}
-                className="text-xs text-[var(--blue-glow)] hover:underline flex items-center gap-1"
+                className="text-xs text-[var(--blue-glow)] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" /> Mark all read
               </button>
             )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-slate-800/80">
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-800/80">
             {notifications.length === 0 ? (
               <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
                 No notifications yet.

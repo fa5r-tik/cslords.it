@@ -46,11 +46,11 @@ export function FloatingNotice() {
   return (
     <div
       dir="rtl"
-      className={`fixed z-[9999] top-4 sm:top-6 right-4 sm:right-6 w-[calc(100vw-32px)] sm:w-[340px] p-4 
-      bg-[#0a1020]/75 backdrop-blur-xl border border-[var(--blue-glow)]/40 rounded-xl
+      className={`relative w-full mb-4 xl:mb-0 xl:fixed xl:z-50 xl:top-6 xl:right-6 xl:w-[340px] p-4 
+      bg-[#0a1020]/80 backdrop-blur-xl border border-[var(--blue-glow)]/40 rounded-xl
       shadow-[inset_0_0_15px_rgba(46,111,217,0.1),0_0_20px_rgba(46,111,217,0.2)] 
       transition-all duration-500 ease-out
-      ${isVisible ? 'opacity-100 translate-y-0 translate-x-0 scale-100' : 'opacity-0 -translate-y-4 sm:-translate-y-0 sm:translate-x-8 scale-95'}`}
+      ${isVisible ? 'opacity-100 translate-y-0 translate-x-0 scale-100' : 'opacity-0 -translate-y-4 xl:-translate-y-0 xl:translate-x-8 scale-95'}`}
     >
       <div className="flex items-start gap-3">
         <div className="shrink-0 pt-0.5">

@@ -260,6 +260,7 @@ export type Database = {
         Row: {
           id: string
           title: string
+          name_ar: string | null
           code: string | null
           description: string | null
           thumbnail_url: string | null
@@ -281,6 +282,7 @@ export type Database = {
         Insert: {
           id?: string
           title: string
+          name_ar?: string | null
           code?: string | null
           description?: string | null
           thumbnail_url?: string | null
@@ -302,6 +304,7 @@ export type Database = {
         Update: {
           id?: string
           title?: string
+          name_ar?: string | null
           code?: string | null
           description?: string | null
           thumbnail_url?: string | null
@@ -326,6 +329,98 @@ export type Database = {
             columns: ["teacher_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      course_folders: {
+        Row: {
+          id: string
+          course_id: string
+          slug: string
+          name: string
+          name_ar: string | null
+          order_index: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          course_id: string
+          slug: string
+          name: string
+          name_ar?: string | null
+          order_index?: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          course_id?: string
+          slug?: string
+          name?: string
+          name_ar?: string | null
+          order_index?: number
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_folders_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      course_files: {
+        Row: {
+          id: string
+          folder_id: string
+          course_id: string
+          name: string
+          url: string
+          download_url: string | null
+          file_type: string
+          description: string | null
+          order_index: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          folder_id: string
+          course_id: string
+          name: string
+          url: string
+          download_url?: string | null
+          file_type?: string
+          description?: string | null
+          order_index?: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          folder_id?: string
+          course_id?: string
+          name?: string
+          url?: string
+          download_url?: string | null
+          file_type?: string
+          description?: string | null
+          order_index?: number
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_files_folder_id_fkey"
+            columns: ["folder_id"]
+            isOneToOne: false
+            referencedRelation: "course_folders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "course_files_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
             referencedColumns: ["id"]
           }
         ]

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Calendar, Clock, BookOpen, User, Layers, Plus, X } from 'lucide-react'
 import { academicYearLabel } from '@/lib/utils/academic'
@@ -277,67 +278,68 @@ export default function MySchedulePage() {
       </div>
 
       {/* Course Selection Modal */}
-      {isModalOpen && selectedCell && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-          <div className="lms-card max-w-md w-full p-6 shadow-[0_0_40px_rgba(46,111,217,0.2)]" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-between items-center mb-6">
-              <div>
-                <h3 className="text-lg font-bold text-white">Select Course</h3>
-                <p className="text-xs text-[var(--blue-glow)] font-mono mt-1">
-                  {selectedCell.day} • {selectedCell.time}
-                </p>
+      <Modal
+        isOpen={isModalOpen && !!selectedCell}
+        onClose={() => setIsModalOpen(false)}
+        title={
+          selectedCell
+            ? `Select Course (${selectedCell.day} • ${selectedCell.time})`
+            : 'Select Course'
+        }
+        maxWidth="max-w-md"
+      >
+        {selectedCell && (
+          <div className="space-y-3">
+            {courses.length === 0 ? (
+              <div className="text-center p-6 border border-dashed border-slate-700 rounded-xl text-slate-400 text-sm">
+                You are not enrolled in any courses yet.
               </div>
-              <button 
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            
-            <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-2 custom-scrollbar">
-              {courses.length === 0 ? (
-                <div className="text-center p-6 border border-dashed border-slate-700 rounded-xl text-slate-400 text-sm">
-                  You are not enrolled in any courses yet.
-                </div>
-              ) : (
-                courses.map(c => {
-                  // Check if already assigned in this slot (prevent duplicates)
-                  const isAssignedHere = schedule.some(s => s.day_of_week === selectedCell.day && s.time_slot === selectedCell.time && s.course_id === c.id)
-                  
-                  return (
-                    <button
-                      key={c.id}
-                      disabled={isAssignedHere}
-                      onClick={() => addScheduleItem(c.id)}
-                      className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
-                        isAssignedHere 
-                          ? 'border-slate-800 bg-slate-900/50 opacity-50 cursor-not-allowed' 
-                          : 'border-[var(--blue-border)]/40 bg-[var(--bg-secondary)] hover:border-[var(--blue-glow)] hover:shadow-[0_0_15px_rgba(46,111,217,0.15)]'
-                      }`}
-                    >
-                      <div className="w-10 h-10 rounded-lg bg-[var(--bg-primary)] border border-slate-700 flex items-center justify-center shrink-0">
-                        <BookOpen className="w-5 h-5 text-[var(--blue-glow)]" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex justify-between items-start gap-2">
-                          <h4 className="font-bold text-white text-sm truncate">{c.title}</h4>
-                          {c.code && <Badge variant="blue" className="shrink-0">{c.code}</Badge>}
-                        </div>
-                        {c.doctor?.full_name && (
-                          <p className="text-[10px] text-slate-400 truncate mt-1">
-                            {c.doctor.full_name}
-                          </p>
+            ) : (
+              courses.map((c) => {
+                const isAssignedHere = schedule.some(
+                  (s) =>
+                    s.day_of_week === selectedCell.day &&
+                    s.time_slot === selectedCell.time &&
+                    s.course_id === c.id
+                )
+
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={isAssignedHere}
+                    onClick={() => addScheduleItem(c.id)}
+                    className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      isAssignedHere
+                        ? 'border-slate-800 bg-slate-900/50 opacity-50 cursor-not-allowed'
+                        : 'border-[var(--blue-border)]/40 bg-[var(--bg-secondary)] hover:border-[var(--blue-glow)] hover:shadow-[0_0_15px_rgba(46,111,217,0.15)]'
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-lg bg-[var(--bg-primary)] border border-slate-700 flex items-center justify-center shrink-0">
+                      <BookOpen className="w-5 h-5 text-[var(--blue-glow)]" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-start gap-2">
+                        <h4 className="font-bold text-white text-sm truncate">{c.title}</h4>
+                        {c.code && (
+                          <Badge variant="blue" className="shrink-0">
+                            {c.code}
+                          </Badge>
                         )}
                       </div>
-                    </button>
-                  )
-                })
-              )}
-            </div>
+                      {c.doctor?.full_name && (
+                        <p className="text-[10px] text-slate-400 truncate mt-1">
+                          {c.doctor.full_name}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                )
+              })
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   )
 }
