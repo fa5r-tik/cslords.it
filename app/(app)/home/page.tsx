@@ -47,9 +47,10 @@ export default function HomePage() {
       if (profileData) setProfile(profileData)
 
       // Fetch user specific stats
-      const [coursesCount, enrollmentsCount, assignmentsCount, announcementsRes] = await Promise.all([
-        supabase.from('courses').select('id', { count: 'exact', head: true }),
+      const [coursesCount, enrollmentsCount, scCount, assignmentsCount, announcementsRes] = await Promise.all([
+        supabase.from('courses').select('id', { count: 'exact', head: true }).eq('is_active', true),
         supabase.from('enrollments').select('id', { count: 'exact', head: true }),
+        supabase.from('student_courses').select('id', { count: 'exact', head: true }),
         supabase.from('assignments').select('id', { count: 'exact', head: true }),
         supabase.from('announcements')
           .select('*')
@@ -65,7 +66,7 @@ export default function HomePage() {
 
       setStats({
         courses: coursesCount.count || 0,
-        enrollments: enrollmentsCount.count || 0,
+        enrollments: (scCount.count || 0) || (enrollmentsCount.count || 0),
         assignments: assignmentsCount.count || 0,
       })
 

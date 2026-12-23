@@ -3,6 +3,7 @@
 import { requireAdmin } from '@/lib/auth/requireAdmin'
 import { createClient } from '@/lib/supabase/server'
 import { CourseLevel } from '@/types/database.types'
+import { seedDefaultCourseFoldersAction } from './materialActions'
 
 interface CoursePayload {
   title: string
@@ -25,9 +26,25 @@ interface CoursePayload {
 export async function createCourseAction(payload: CoursePayload) {
   await requireAdmin()
   const supabase = await createClient()
-  const { error } = await supabase.from('courses').insert(payload)
+  const { data, error } = await supabase
+    .from('courses')
+    .insert(payload)
+    .select('id, has_tutorial, has_lab')
+    .single()
   if (error) throw new Error(error.message)
-  return { success: true }
+
+  if (data?.id) {
+    try {
+      await seedDefaultCourseFoldersAction(data.id, {
+        has_tutorial: data.has_tutorial,
+        has_lab: data.has_lab,
+      })
+    } catch {
+      // Non-fatal if course_folders migration has not been applied yet
+    }
+  }
+
+  return { success: true, courseId: data?.id }
 }
 
 export async function updateCourseAction(courseId: string, payload: Partial<CoursePayload>) {

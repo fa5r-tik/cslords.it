@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
+import { GlobalSearch } from './GlobalSearch'
 import { UserRole } from '@/types/database.types'
 import { academicYearLabel } from '@/lib/utils/academic'
 import {
@@ -213,9 +214,10 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Right Side: Admin Dropdown + Notification Bell + User Profile */}
+        {/* Right Side: GlobalSearch + Admin Dropdown + Notification Bell + User Profile */}
         {user ? (
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <GlobalSearch />
             {/* Admin Console Dropdown Menu - Strictly visible ONLY to Administrators */}
             {profile?.role === 'admin' && (
               <div className="relative">

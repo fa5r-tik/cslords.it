@@ -5,10 +5,22 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Badge } from '@/components/ui/Badge'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { FileCheck, Calendar, ArrowRight, BookOpen } from 'lucide-react'
+import { FileCheck, Calendar, ArrowRight } from 'lucide-react'
+
+interface AssignmentItemRow {
+  id: string
+  title: string
+  description: string | null
+  due_date: string | null
+  max_score: number
+  created_at: string
+  course?: { title: string } | null
+  submitted: boolean
+  grade: number | null | undefined
+}
 
 export default function AssignmentsPage() {
-  const [assignments, setAssignments] = useState<any[]>([])
+  const [assignments, setAssignments] = useState<AssignmentItemRow[]>([])
   const [loading, setLoading] = useState(true)
   const supabase = createClient()
 
@@ -18,13 +30,18 @@ export default function AssignmentsPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
-      // Fetch assignments from enrolled courses
-      const { data: enrollments } = await supabase
-        .from('enrollments')
-        .select('course_id')
-        .eq('student_id', user.id)
+      // Fetch assignments from enrolled courses (both student_courses & legacy enrollments)
+      const [{ data: scEnrollments }, { data: legacyEnrollments }] = await Promise.all([
+        supabase.from('student_courses').select('course_id').eq('student_id', user.id),
+        supabase.from('enrollments').select('course_id').eq('student_id', user.id),
+      ])
 
-      const courseIds = enrollments?.map((e) => e.course_id) || []
+      const courseIds = Array.from(
+        new Set([
+          ...(scEnrollments?.map((e) => e.course_id) || []),
+          ...(legacyEnrollments?.map((e) => e.course_id) || []),
+        ])
+      )
 
       // Also include courses taught if user is teacher
       const { data: taughtCourses } = await supabase
@@ -60,7 +77,9 @@ export default function AssignmentsPage() {
           const subMap = new Map<string, number | null>()
           userSubmissions?.forEach((s) => subMap.set(s.assignment_id, s.grade))
 
-          const formatted = assignmentsData.map((a: any) => ({
+          const formatted: AssignmentItemRow[] = (
+            assignmentsData as unknown as Array<Omit<AssignmentItemRow, 'submitted' | 'grade'>>
+          ).map((a) => ({
             ...a,
             submitted: subMap.has(a.id),
             grade: subMap.get(a.id),
