@@ -367,6 +367,7 @@ export async function GET(request: NextRequest) {
           userId: authoritativeUser.id,
           providerToken: exchangeData.session?.provider_token,
           fallbackName: validation.identity.fullName,
+          oidcAvatarUrl: validation.identity.avatarUrl,
           currentProfile: reconciliation.profile,
           adminClient,
         })
@@ -395,6 +396,7 @@ export async function GET(request: NextRequest) {
         userId: authoritativeUser.id,
         providerToken: exchangeData.session?.provider_token,
         fallbackName: validation.identity.fullName,
+        oidcAvatarUrl: validation.identity.avatarUrl,
         currentProfile: reconciliation.profile,
         adminClient,
       })

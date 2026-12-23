@@ -16,7 +16,7 @@ CS Lords uses **Supabase Auth (PKCE flow)** as the unified authentication backbo
   - `lib/auth/redirects.ts` — `sanitizeRedirectPath()` and `resolveSafeOrigin()` prevent open redirects, protocol-relative (`//evil.com`) bypasses, redirect loops, and spoofed `X-Forwarded-Host` headers.
   - `lib/auth/errors.ts` — Maps provider/callback failures to safe, non-sensitive error codes with bilingual (English + Arabic RTL) user messages.
 - **Server-Side Identity Verification, Profile Sync & Reconciliation**:
-  - `lib/auth/microsoft.ts` — `validateMicrosoftIdentity()` verifies the Microsoft Entra Tenant ID (`tid`), OIDC issuer (`iss`), email verification state (`email_verified` / `xms_edov`), rejects B2B guests (`acct = 1`), and rejects consumer domains. `reconcileMicrosoftProfile()` recognizes existing accounts immediately and restricts unclassified ACU accounts. `syncMicrosoftProfileMedia()` fetches the user's Microsoft display name (`/v1.0/me`) and profile photo (`/v1.0/me/photo/$value`), validates image magic bytes/size, uploads the photo to the public `avatars` Storage bucket, and updates `profiles.full_name` and `profiles.avatar_url`.
+  - `lib/auth/microsoft.ts` — `validateMicrosoftIdentity()` verifies the Microsoft Entra Tenant ID (`tid`), OIDC issuer (`iss`), email verification state (`email_verified` / `xms_edov`), rejects B2B guests (`acct = 1`), and rejects consumer domains. `reconcileMicrosoftProfile()` recognizes existing accounts immediately and restricts unclassified ACU accounts. `syncMicrosoftProfileMedia()` fetches the user's Microsoft display name (`/v1.0/me`) and syncs `profiles.full_name` (and any direct external HTTPS OIDC `picture`/`avatar_url` if provided) without uploading image files to Supabase Storage.
   - `app/auth/callback/route.ts` — Handles OAuth error callbacks, OTP `token_hash` verification, and PKCE `code` exchange, then validates Microsoft identity and reconciles `public.profiles`.
 - **Route & Action Authorization**:
   - `middleware.ts` — Enforces authentication, `account_status` (`verified`, `unverified`, `suspended`), and `role === 'admin'` on `/admin/**`.
@@ -50,7 +50,7 @@ CS Lords uses **Supabase Auth (PKCE flow)** as the unified authentication backbo
    - Exchanges `code` for a Supabase session via `supabase.auth.exchangeCodeForSession(code)`.
    - Fetches the authoritative Auth user (`adminClient.auth.admin.getUserById`) and JWT `amr` (`supabase.auth.getClaims()`).
    - For OAuth sessions, validates tenant (`tid` and `iss` against `process.env.AZURE_TENANT_ID`), `xms_edov` / `email_verified`, `acct` guest status, and consumer-domain rules.
-   - Reconciles `public.profiles` (recognizing pre-existing users automatically) and syncs Microsoft display name and profile photo (`avatars` bucket) via `syncMicrosoftProfileMedia()`, then routes the user to `/home` (or validated `next`), `/pending-verification`, or `/suspended` (after signing out and clearing cookies).
+   - Reconciles `public.profiles` (recognizing pre-existing users automatically) and syncs Microsoft display name (without uploading photos to Supabase Storage) via `syncMicrosoftProfileMedia()`, then routes the user to `/home` (or validated `next`), `/pending-verification`, or `/suspended` (after signing out and clearing cookies).
 
 ---
 
@@ -130,7 +130,7 @@ Configure these variables in `.env.local` (local) and **Vercel Project Settings 
 
 ### Account Linking Behavior
 - **Verified Email Auto-Linking**: Supabase Auth links an `azure` OAuth identity to an existing `auth.users` account only when the email matches and is verified (`email_verified` / `xms_edov`).
-- **Pre-Existing Profiles**: When `reconcileMicrosoftProfile()` matches an existing CS Lords profile (`student`, `teacher`, or `admin`) via Supabase verified-email identity linking, it preserves **all** existing academic & authorization fields (`role`, `account_status`, `student_id`, `level_id`, `academic_year`, `department`, `semester`, `bio`) untouched, while `syncMicrosoftProfileMedia()` syncs the user's Microsoft display name (`full_name`) and profile picture (`avatar_url`, preserving any existing `avatar_url` if the Microsoft account has no photo).
+- **Pre-Existing Profiles**: When `reconcileMicrosoftProfile()` matches an existing CS Lords profile (`student`, `teacher`, or `admin`) via Supabase verified-email identity linking, it preserves **all** existing academic & authorization fields (`role`, `account_status`, `student_id`, `level_id`, `academic_year`, `department`, `semester`, `bio`) untouched, while `syncMicrosoftProfileMedia()` syncs the user's Microsoft display name (`full_name`) and any public external OIDC `picture`/`avatar_url` without storing binary photos in Supabase Storage. (Note: Microsoft Entra Graph `/v1.0/me/photo/$value` does not provide a public unauthenticated CDN image URL.)
 - **Conflict Rejection**: If an incoming Microsoft account uses a different `auth.users.id` whose `email` or `student_id` already belongs to another `profiles` record, access is rejected with `account_linking_required` — preventing duplicate profiles or silent account overwrites.
 
 ### Role Assignment Rules
