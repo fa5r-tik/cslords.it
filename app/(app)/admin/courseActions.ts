@@ -9,6 +9,8 @@ interface CoursePayload {
   code: string | null
   description: string | null
   semester_id: string | null
+  academic_year: number | null
+  semester: number | null
   doctor_id: string | null
   teacher_id: string | null
   category: string | null
