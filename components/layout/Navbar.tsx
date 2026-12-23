@@ -81,15 +81,22 @@ export function Navbar() {
     return pathname === href || pathname.startsWith(`${href}/`)
   }
 
+  const fullDisplayName = profile?.full_name?.trim() || user?.email.split('@')[0] || 'User'
+  const shortDisplayName = (() => {
+    const parts = fullDisplayName.split(/\s+/).filter(Boolean)
+    if (parts.length <= 2) return fullDisplayName
+    return `${parts[0]} ${parts[1]}`
+  })()
+
   return (
     <header suppressHydrationWarning className="sticky top-0 z-40 w-full border-b border-[var(--blue-border)]/30 bg-[var(--bg-primary)]/90 backdrop-blur-md">
-      <div suppressHydrationWarning className="flex h-16 items-center justify-between px-4 sm:px-6">
+      <div suppressHydrationWarning className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
         {/* Left Side: Hamburger (Mobile) + Logo + Primary Nav Links */}
-        <div suppressHydrationWarning className="flex items-center gap-3">
+        <div suppressHydrationWarning className="flex items-center gap-2 lg:gap-3 min-w-0">
           {user && (
             <button
               onClick={() => setMobileNavOpen(!mobileNavOpen)}
-              className="md:hidden p-2 text-slate-300 hover:text-white rounded-lg hover:bg-[var(--bg-secondary)] transition"
+              className="md:hidden p-2 text-slate-300 hover:text-white rounded-lg hover:bg-[var(--bg-secondary)] transition shrink-0"
               aria-label="Toggle Navigation"
             >
               {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -100,16 +107,16 @@ export function Navbar() {
             <img
               src="/logo.png"
               alt="Cs Lords Logo"
-              className="h-10 w-auto object-contain transition-transform group-hover:scale-105 drop-shadow-[0_0_10px_rgba(30,144,255,0.5)]"
+              className="h-9 sm:h-10 w-auto object-contain transition-transform group-hover:scale-105 drop-shadow-[0_0_10px_rgba(30,144,255,0.5)]"
             />
-            <span className="text-xl font-extrabold tracking-wider text-white">
+            <span className="text-lg sm:text-xl font-extrabold tracking-wider text-white whitespace-nowrap">
               CS <span className="glow-heading">LORDS</span>
             </span>
           </Link>
 
           {/* Desktop Primary Navigation Links directly next to Logo */}
           {user && (
-            <nav className="hidden md:flex items-center gap-1.5 ml-4 lg:ml-8">
+            <nav className="hidden md:flex items-center gap-1 lg:gap-1.5 ml-2 lg:ml-5 shrink-0">
               {primaryNavItems.map((item) => {
                 const Icon = item.icon
                 const active = isLinkActive(item.href)
@@ -117,13 +124,13 @@ export function Navbar() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs transition-all duration-150 ${
+                    className={`flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-all duration-150 ${
                       active
                         ? 'bg-[var(--red-action)]/20 text-white font-bold text-[var(--red-glow)] border border-[var(--red-action)]/40 shadow-[0_0_12px_rgba(255,32,32,0.25)]'
                         : 'text-[var(--text-secondary)] font-medium hover:text-white hover:bg-[var(--bg-secondary)]/70'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 ${active ? 'text-[var(--red-glow)]' : 'text-[var(--blue-icon)]'}`} />
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--red-glow)]' : 'text-[var(--blue-icon)]'}`} />
                     <span>{item.label}</span>
                   </Link>
                 )
@@ -134,7 +141,7 @@ export function Navbar() {
 
         {/* Right Side: Admin Dropdown + Notification Bell + User Profile */}
         {user ? (
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Admin Console Dropdown Menu - Strictly visible ONLY to Administrators */}
             {profile?.role === 'admin' && (
               <div className="relative">
@@ -213,37 +220,41 @@ export function Navbar() {
             <NotificationBell />
 
             {/* Profile Menu Trigger */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => {
                   setMenuOpen(!menuOpen)
                   setAdminMenuOpen(false)
                 }}
-                className="flex items-center gap-2 p-1.5 rounded-full border border-[var(--blue-border)]/50 hover:border-[var(--blue-border)] bg-[var(--bg-secondary)] hover:shadow-[0_0_12px_var(--blue-glow)] transition-all"
+                title={fullDisplayName}
+                className="flex items-center gap-2 p-1.5 rounded-full border border-[var(--blue-border)]/50 hover:border-[var(--blue-border)] bg-[var(--bg-secondary)] hover:shadow-[0_0_12px_var(--blue-glow)] transition-all max-w-[220px]"
               >
                 {profile?.avatar_url ? (
                   <img
                     src={profile.avatar_url}
                     alt="Avatar"
-                    className="w-8 h-8 rounded-full object-cover border border-[var(--blue-border)]"
+                    className="w-8 h-8 rounded-full object-cover border border-[var(--blue-border)] shrink-0"
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] flex items-center justify-center font-bold text-white text-xs">
-                    {profile?.full_name?.charAt(0).toUpperCase() || user.email.charAt(0).toUpperCase()}
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] flex items-center justify-center font-bold text-white text-xs shrink-0">
+                    {fullDisplayName.charAt(0).toUpperCase()}
                   </div>
                 )}
-                <span className="hidden md:inline text-xs font-semibold text-white px-1">
-                  {profile?.full_name || user.email.split('@')[0]}
+                <span className="hidden lg:inline-block text-xs font-semibold text-white px-1 truncate max-w-[140px] whitespace-nowrap">
+                  {shortDisplayName}
                 </span>
               </button>
 
               {menuOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-xl bg-[var(--bg-secondary)] border border-[var(--blue-border)] shadow-[0_0_25px_rgba(46,111,217,0.25)] py-2 z-50 animate-fadeIn">
+                <div className="absolute right-0 mt-2 w-64 rounded-xl bg-[var(--bg-secondary)] border border-[var(--blue-border)] shadow-[0_0_25px_rgba(46,111,217,0.25)] py-2 z-50 animate-fadeIn">
                   <div className="px-4 py-2 border-b border-slate-700/60">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {profile?.full_name || 'User'}
+                    <p
+                      title={fullDisplayName}
+                      className="text-xs font-semibold text-white line-clamp-2 break-words"
+                    >
+                      {fullDisplayName}
                     </p>
-                    <p className="text-[10px] text-[var(--text-secondary)] truncate">{user.email}</p>
+                    <p className="text-[10px] text-[var(--text-secondary)] truncate mt-0.5">{user.email}</p>
                     <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                       {profile?.role === 'admin' && (
                         <span className="inline-block text-[10px] uppercase font-extrabold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-[0_0_8px_rgba(245,158,11,0.2)]">

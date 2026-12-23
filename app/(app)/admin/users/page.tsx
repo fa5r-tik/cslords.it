@@ -165,11 +165,16 @@ export default function UserManagementPage() {
                     return (
                       <tr key={u.id} className="hover:bg-slate-800/40 transition">
                         <td className="p-4 font-semibold text-white">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-7 h-7 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 shrink-0 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
                               {u.full_name?.charAt(0) || u.email.charAt(0)}
                             </div>
-                            <span>{u.full_name || 'User'}</span>
+                            <span
+                              title={u.full_name || 'User'}
+                              className="truncate max-w-[200px]"
+                            >
+                              {u.full_name || 'User'}
+                            </span>
                             {u.id === currentUserId && (
                               <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30">
                                 You
