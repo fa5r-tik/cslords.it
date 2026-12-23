@@ -192,6 +192,9 @@ function createQueryBuilder(table) {
       ilikeFilters.push([col, val])
       return builder
     },
+    limit() {
+      return builder
+    },
     insert(payload) {
       insertData = payload
       return builder

@@ -276,6 +276,7 @@ export async function GET(request: NextRequest) {
 
     const authoritativeUser = adminUserData?.user ?? exchangeData.user
     if (adminUserErr) {
+      console.error('[AuthCallback] Admin user lookup failed:', adminUserErr.message)
       await logAuditEvent({
         tableName: 'auth.users',
         operation: 'FAILED_LOGIN',
@@ -347,6 +348,10 @@ export async function GET(request: NextRequest) {
       }
 
       if (reconciliation.outcome === 'error') {
+        console.error(
+          `[AuthCallback] Profile reconciliation failed (${reconciliation.errorCode}):`,
+          reconciliation.diagnostic
+        )
         await supabase.auth.signOut({ scope: 'local' })
         if (reconciliation.errorCode === 'account_linking_required') {
           await cleanupRejectedNewOAuthUser(adminClient, authoritativeUser)

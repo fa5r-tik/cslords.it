@@ -5,7 +5,7 @@ export const MS_GRAPH_TOKEN_MAX_AGE_SECONDS = 3600
 const MAX_SEALED_COOKIE_LENGTH = 3800
 
 function deriveEncryptionKey(): Buffer | null {
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim().replace(/^["']|["']$/g, '')
   if (!secret || secret.length < 16) {
     return null
   }

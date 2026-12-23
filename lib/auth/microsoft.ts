@@ -96,7 +96,7 @@ function getStringClaim(obj: Record<string, unknown>, key: string): string | nul
  * Fails closed when missing or malformed.
  */
 export function getConfiguredAzureTenantId(): string | null {
-  const raw = process.env.AZURE_TENANT_ID?.trim()
+  const raw = process.env.AZURE_TENANT_ID?.trim().replace(/^["']|["']$/g, '')
   if (!raw || !UUID_REGEX.test(raw)) {
     return null
   }
@@ -543,7 +543,7 @@ export async function reconcileMicrosoftProfile(
     return {
       outcome: 'error',
       errorCode: 'profile_provisioning_failed',
-      diagnostic: `Failed to query profile by user ID: ${byIdError.message}`,
+      diagnostic: `Failed to query profile by user ID [${byIdError.code ?? 'unknown'}]: ${byIdError.message}`,
     }
   }
 
@@ -587,13 +587,14 @@ export async function reconcileMicrosoftProfile(
     .select('id')
     .ilike('email', identity.email)
     .neq('id', user.id)
+    .limit(1)
     .maybeSingle()
 
   if (conflictErr) {
     return {
       outcome: 'error',
       errorCode: 'profile_provisioning_failed',
-      diagnostic: `Failed to check email conflicts: ${conflictErr.message}`,
+      diagnostic: `Failed to check email conflicts [${conflictErr.code ?? 'unknown'}]: ${conflictErr.message}`,
     }
   }
 
@@ -611,13 +612,14 @@ export async function reconcileMicrosoftProfile(
       .select('id')
       .eq('student_id', identity.studentIdCandidate)
       .neq('id', user.id)
+      .limit(1)
       .maybeSingle()
 
     if (sidErr) {
       return {
         outcome: 'error',
         errorCode: 'profile_provisioning_failed',
-        diagnostic: `Failed to check student_id conflicts: ${sidErr.message}`,
+        diagnostic: `Failed to check student_id conflicts [${sidErr.code ?? 'unknown'}]: ${sidErr.message}`,
       }
     }
 
@@ -778,10 +780,55 @@ export async function reconcileMicrosoftProfile(
     .single()
 
   if (insertErr || !createdProfile) {
+    // Handle concurrent trigger/race insert on the same auth user UUID (`23505`)
+    if (insertErr?.code === '23505') {
+      const { data: racedProfile } = await adminClient
+        .from('profiles')
+        .select(PROFILE_SELECT_COLUMNS)
+        .eq('id', user.id)
+        .maybeSingle()
+
+      if (racedProfile) {
+        if (racedProfile.account_status === 'suspended') {
+          return { outcome: 'suspended', profile: racedProfile }
+        }
+        if (!isClassifiedStudent) {
+          if (racedProfile.account_status !== 'unverified' || racedProfile.role !== 'student') {
+            await adminClient
+              .from('profiles')
+              .update({ role: 'student', account_status: 'unverified' })
+              .eq('id', user.id)
+          }
+          return {
+            outcome: 'pending_verification',
+            profile: { ...racedProfile, role: 'student', account_status: 'unverified' },
+            isNewAccount: true,
+            classification: 'pending_classification',
+          }
+        }
+        if (racedProfile.account_status !== 'verified') {
+          return {
+            outcome: 'pending_verification',
+            profile: racedProfile,
+            isNewAccount: true,
+            classification: 'pending_classification',
+          }
+        }
+        return {
+          outcome: 'verified',
+          profile: racedProfile,
+          isNewAccount: true,
+          classification: 'student_auto_classified',
+        }
+      }
+    }
+
+    const errCode = insertErr?.code ?? 'unknown'
+    const errDetails = insertErr?.details ? ` (${insertErr.details})` : ''
     return {
       outcome: 'error',
       errorCode: 'profile_provisioning_failed',
-      diagnostic: `Failed to insert profile: ${insertErr?.message ?? 'unknown'}`,
+      diagnostic: `Failed to insert profile [${errCode}]: ${insertErr?.message ?? 'unknown'}${errDetails}`,
     }
   }
 

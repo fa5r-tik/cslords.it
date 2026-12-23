@@ -10,20 +10,25 @@ import { Database } from '@/types/database.types'
  * - ONLY call this from 'use server' Server Actions or Route Handlers.
  * - ALWAYS verify the caller's admin role via requireAdmin() before using this client.
  */
-export function createAdminClient() {
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+function cleanEnv(val: string | undefined): string {
+  return (val ?? '').trim().replace(/^["']|["']$/g, '')
+}
 
-  if (!serviceRoleKey) {
+export function createAdminClient() {
+  const supabaseUrl = cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL)
+  const serviceRoleKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY)
+
+  if (!serviceRoleKey || !supabaseUrl) {
     // Do NOT fall back to the anon key — that would give false confidence
     // that admin operations are being performed when they are not.
     throw new Error(
-      'SUPABASE_SERVICE_ROLE_KEY is not set. Admin operations cannot be performed. ' +
-      'Add SUPABASE_SERVICE_ROLE_KEY to your environment variables.'
+      'SUPABASE_SERVICE_ROLE_KEY or NEXT_PUBLIC_SUPABASE_URL is not set. Admin operations cannot be performed. ' +
+      'Add them to your environment variables.'
     )
   }
 
   return createClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    supabaseUrl,
     serviceRoleKey,
     {
       auth: {
