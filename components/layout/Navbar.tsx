@@ -21,7 +21,6 @@ import {
   X,
   ChevronDown,
   Calendar,
-  Layers,
   Clock,
   BookCheck,
   MessageCircle,
@@ -297,11 +296,8 @@ export function Navbar() {
           </div>
         ) : (
           <div className="flex items-center gap-3">
-            <Link href="/login" className="btn-secondary text-xs">
-              Log In
-            </Link>
-            <Link href="/register" className="btn-primary text-xs">
-              Get Started
+            <Link href="/login" className="btn-primary text-xs">
+              Sign In
             </Link>
           </div>
         )}

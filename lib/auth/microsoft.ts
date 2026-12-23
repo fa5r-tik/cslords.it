@@ -46,6 +46,7 @@ export interface ProfileSnapshot {
   id: string
   email: string
   full_name: string | null
+  avatar_url: string | null
   role: UserRole
   account_status: UserAccountStatus | null
   student_id: string | null
@@ -258,6 +259,150 @@ export function validateMicrosoftIdentity(
   }
 }
 
+const PROFILE_SELECT_COLUMNS =
+  'id, email, full_name, avatar_url, role, account_status, student_id, level_id, academic_year, department, semester, created_at' as const
+
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024
+
+function detectImageExtension(bytes: Uint8Array, contentType: string | null): { ext: string; mime: string } | null {
+  if (bytes.length < 12) return null
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' }
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { ext: 'png', mime: 'image/png' }
+  }
+  // GIF: GIF87a / GIF89a
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return { ext: 'gif', mime: 'image/gif' }
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { ext: 'webp', mime: 'image/webp' }
+  }
+
+  // Reject unverified / non-image payloads even if content-type claims image/*
+  void contentType
+  return null
+}
+
+/**
+ * Fetches the authenticated user's Microsoft display name and profile photo
+ * via Microsoft Graph (`User.Read`), validates the image payload, and uploads
+ * the avatar to the public `avatars` Storage bucket.
+ *
+ * Non-fatal: returns nulls if Graph is unreachable or the user has no photo.
+ */
+export async function syncMicrosoftProfileMedia(params: {
+  userId: string
+  providerToken: string | null | undefined
+  fallbackName: string | null
+  currentProfile: ProfileSnapshot
+  adminClient?: ReturnType<typeof createAdminClient>
+}): Promise<{ fullName: string | null; avatarUrl: string | null }> {
+  const adminClient = params.adminClient ?? createAdminClient()
+  let resolvedName = params.fallbackName ? params.fallbackName.trim().slice(0, 120) : null
+  let resolvedAvatarUrl: string | null = null
+
+  if (params.providerToken && params.providerToken.trim()) {
+    const token = params.providerToken.trim()
+
+    // 1. Fetch authoritative displayName from Microsoft Graph /me
+    try {
+      const meRes = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(3500),
+      })
+      if (meRes.ok) {
+        const meJson = (await meRes.json()) as { displayName?: unknown }
+        if (typeof meJson.displayName === 'string' && meJson.displayName.trim()) {
+          resolvedName = meJson.displayName.trim().slice(0, 120)
+        }
+      }
+    } catch {
+      // Fall back to ID token full_name if Graph /me fails or times out
+    }
+
+    // 2. Fetch profile photo bytes from Microsoft Graph /me/photo/$value
+    try {
+      const photoRes = await fetch('https://graph.microsoft.com/v1.0/me/photo/$value', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(4000),
+      })
+
+      if (photoRes.ok) {
+        const contentType = photoRes.headers.get('content-type')
+        const contentLenHeader = photoRes.headers.get('content-length')
+        const declaredLength = contentLenHeader ? Number(contentLenHeader) : 0
+
+        if (!declaredLength || declaredLength <= MAX_AVATAR_BYTES) {
+          const arrayBuf = await photoRes.arrayBuffer()
+          if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= MAX_AVATAR_BYTES) {
+            const bytes = new Uint8Array(arrayBuf)
+            const detected = detectImageExtension(bytes, contentType)
+
+            if (detected) {
+              const objectPath = `microsoft/${params.userId}.${detected.ext}`
+              const { error: uploadError } = await adminClient.storage
+                .from('avatars')
+                .upload(objectPath, bytes, {
+                  contentType: detected.mime,
+                  upsert: true,
+                })
+
+              if (!uploadError) {
+                const { data: publicUrlData } = adminClient.storage
+                  .from('avatars')
+                  .getPublicUrl(objectPath)
+
+                if (publicUrlData?.publicUrl) {
+                  resolvedAvatarUrl = `${publicUrlData.publicUrl}?v=${Date.now()}`
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Non-fatal if user has no Microsoft photo (404) or Graph times out
+    }
+  }
+
+  // Update only safe presentation fields (`full_name` and `avatar_url`), never roles or status
+  const updates: Database['public']['Tables']['profiles']['Update'] = {}
+  if (resolvedName && resolvedName !== params.currentProfile.full_name) {
+    updates.full_name = resolvedName
+  }
+  if (resolvedAvatarUrl) {
+    updates.avatar_url = resolvedAvatarUrl
+  }
+
+  if (Object.keys(updates).length > 0) {
+    try {
+      await adminClient.from('profiles').update(updates).eq('id', params.userId)
+    } catch {
+      // Non-fatal presentation update failure
+    }
+  }
+
+  return {
+    fullName: resolvedName ?? params.currentProfile.full_name,
+    avatarUrl: resolvedAvatarUrl ?? params.currentProfile.avatar_url,
+  }
+}
+
 /**
  * Reconciles an authenticated ACU Microsoft identity with `public.profiles`.
  *
@@ -275,9 +420,7 @@ export async function reconcileMicrosoftProfile(
 ): Promise<ProfileReconciliationResult> {
   const { data: existingById, error: byIdError } = await adminClient
     .from('profiles')
-    .select(
-      'id, email, full_name, role, account_status, student_id, level_id, academic_year, department, semester, created_at'
-    )
+    .select(PROFILE_SELECT_COLUMNS)
     .eq('id', user.id)
     .maybeSingle()
 
@@ -415,9 +558,7 @@ export async function reconcileMicrosoftProfile(
             account_status: 'unverified',
           })
           .eq('id', user.id)
-          .select(
-            'id, email, full_name, role, account_status, student_id, level_id, academic_year, department, semester, created_at'
-          )
+          .select(PROFILE_SELECT_COLUMNS)
           .single()
 
         if (restrictErr || !restrictedProfile) {
@@ -465,9 +606,7 @@ export async function reconcileMicrosoftProfile(
           account_status: 'verified',
         })
         .eq('id', user.id)
-        .select(
-          'id, email, full_name, role, account_status, student_id, level_id, academic_year, department, semester, created_at'
-        )
+        .select(PROFILE_SELECT_COLUMNS)
         .single()
 
       if (updateErr || !updatedProfile) {
@@ -520,9 +659,7 @@ export async function reconcileMicrosoftProfile(
   const { data: createdProfile, error: insertErr } = await adminClient
     .from('profiles')
     .insert(insertPayload)
-    .select(
-      'id, email, full_name, role, account_status, student_id, level_id, academic_year, department, semester, created_at'
-    )
+    .select(PROFILE_SELECT_COLUMNS)
     .single()
 
   if (insertErr || !createdProfile) {

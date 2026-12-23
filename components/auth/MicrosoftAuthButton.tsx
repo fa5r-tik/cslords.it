@@ -14,7 +14,8 @@ import {
 } from '@/lib/auth/redirects'
 
 interface MicrosoftAuthButtonProps {
-  source: 'login' | 'register'
+  source?: 'login' | 'register'
+  showDivider?: boolean
   disabled?: boolean
   nextPath?: string | null
   onError: (message: BilingualAuthMessage | null) => void
@@ -26,8 +27,8 @@ type OAuthStatus = 'idle' | 'loading' | 'redirecting'
 function MicrosoftLogo() {
   return (
     <svg
-      width="18"
-      height="18"
+      width="20"
+      height="20"
       viewBox="0 0 21 21"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
@@ -52,7 +53,8 @@ function setOAuthStateCookie(name: string, value: string | null) {
 }
 
 export function MicrosoftAuthButton({
-  source,
+  source = 'login',
+  showDivider = false,
   disabled = false,
   nextPath = null,
   onError,
@@ -97,7 +99,7 @@ export function MicrosoftAuthButton({
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'azure',
         options: {
-          scopes: 'email openid profile',
+          scopes: 'email openid profile User.Read',
           redirectTo: callbackUrl,
         },
       })
@@ -122,13 +124,15 @@ export function MicrosoftAuthButton({
 
   return (
     <div suppressHydrationWarning className="space-y-4">
-      <div className="relative flex items-center justify-center">
-        <div className="w-full border-t border-slate-700/60" />
-        <span className="px-3 text-[11px] font-semibold uppercase tracking-widest text-[var(--text-secondary)]/80 bg-[#0a1020] rounded">
-          OR
-        </span>
-        <div className="w-full border-t border-slate-700/60" />
-      </div>
+      {showDivider && (
+        <div className="relative flex items-center justify-center">
+          <div className="w-full border-t border-slate-700/60" />
+          <span className="px-3 text-[11px] font-semibold uppercase tracking-widest text-[var(--text-secondary)]/80 bg-[#0a1020] rounded">
+            OR
+          </span>
+          <div className="w-full border-t border-slate-700/60" />
+        </div>
+      )}
 
       <button
         suppressHydrationWarning
@@ -137,7 +141,7 @@ export function MicrosoftAuthButton({
         disabled={disabled || isBusy}
         aria-label="Continue with Microsoft"
         aria-busy={isBusy}
-        className="w-full inline-flex items-center justify-center gap-3 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-[#0a1020]/80 backdrop-blur-md border border-[var(--blue-border)]/60 hover:border-[var(--blue-glow)] hover:bg-[var(--bg-secondary)]/90 hover:shadow-[0_0_18px_rgba(30,144,255,0.28)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--blue-glow)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-primary)] disabled:opacity-55 disabled:cursor-not-allowed transition-all duration-200"
+        className="w-full inline-flex items-center justify-center gap-3 px-5 py-3 rounded-xl text-sm font-semibold text-white bg-[#0a1020]/90 backdrop-blur-md border border-[var(--blue-border)]/70 hover:border-[var(--blue-glow)] hover:bg-[var(--bg-secondary)] hover:shadow-[0_0_22px_rgba(30,144,255,0.35)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--blue-glow)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-primary)] disabled:opacity-55 disabled:cursor-not-allowed transition-all duration-200"
       >
         {isBusy ? (
           <>
@@ -159,8 +163,8 @@ export function MicrosoftAuthButton({
         )}
       </button>
 
-      <p className="text-[11px] text-center text-[var(--text-secondary)]/75 leading-relaxed">
-        For ACU students, faculty, and staff organizational accounts
+      <p className="text-[11px] text-center text-[var(--text-secondary)]/80 leading-relaxed">
+        Sign in with your Ahram Canadian University (ACU) Microsoft account
       </p>
     </div>
   )

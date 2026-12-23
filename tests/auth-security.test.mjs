@@ -22,6 +22,10 @@ const state = {
   deletedAuthUserIds: [],
   autoEnrollCalls: [],
   signOutCalls: [],
+  storageUploads: [],
+  storageUploadError: null,
+  graphMeResponse: null,
+  graphPhotoResponse: null,
   exchangeResult: null,
   verifyOtpResult: null,
   claimsResult: { data: { claims: { amr: [{ method: 'oauth', timestamp: 1700000000 }] } }, error: null },
@@ -37,6 +41,10 @@ function resetState() {
   state.deletedAuthUserIds = []
   state.autoEnrollCalls = []
   state.signOutCalls = []
+  state.storageUploads = []
+  state.storageUploadError = null
+  state.graphMeResponse = null
+  state.graphPhotoResponse = null
   state.exchangeResult = null
   state.verifyOtpResult = null
   state.claimsResult = { data: { claims: { amr: [{ method: 'oauth', timestamp: 1700000000 }] } }, error: null }
@@ -227,6 +235,26 @@ function createMockSupabaseClient() {
     from(table) {
       return createQueryBuilder(table)
     },
+    storage: {
+      from(bucket) {
+        return {
+          async upload(objectPath, bytes, options) {
+            if (state.storageUploadError) {
+              return { data: null, error: state.storageUploadError }
+            }
+            state.storageUploads.push({ bucket, objectPath, bytes, options })
+            return { data: { path: objectPath }, error: null }
+          },
+          getPublicUrl(objectPath) {
+            return {
+              data: {
+                publicUrl: `https://example.supabase.co/storage/v1/object/public/${bucket}/${objectPath}`,
+              },
+            }
+          },
+        }
+      },
+    },
     async rpc(fnName, args) {
       if (fnName === 'auto_enroll_student') {
         state.autoEnrollCalls.push(args.p_student_id)
@@ -356,13 +384,28 @@ registerHooks({
 
 globalThis.__CSLORDS_TEST_MOCKS__ = mockModules
 
-const { sanitizeRedirectPath, resolveSafeOrigin, OAUTH_NEXT_COOKIE_NAME, OAUTH_SOURCE_COOKIE_NAME } =
+const originalFetch = globalThis.fetch
+globalThis.fetch = async (url, init) => {
+  const target = typeof url === 'string' ? url : url.toString()
+  if (target.startsWith('https://graph.microsoft.com/v1.0/me/photo/$value')) {
+    if (state.graphPhotoResponse) return state.graphPhotoResponse()
+    return new Response(null, { status: 404 })
+  }
+  if (target.startsWith('https://graph.microsoft.com/v1.0/me')) {
+    if (state.graphMeResponse) return state.graphMeResponse()
+    return new Response(null, { status: 404 })
+  }
+  return originalFetch(url, init)
+}
+
+const { sanitizeRedirectPath, resolveSafeOrigin, OAUTH_NEXT_COOKIE_NAME } =
   await import('@/lib/auth/redirects')
 const { getAuthErrorMessage, mapOAuthCallbackError, mapOAuthInitiationError } =
   await import('@/lib/auth/errors')
 const {
   validateMicrosoftIdentity,
   reconcileMicrosoftProfile,
+  syncMicrosoftProfileMedia,
   getConfiguredAzureTenantId,
 } = await import('@/lib/auth/microsoft')
 const { requireAdmin } = await import('@/lib/auth/requireAdmin')
@@ -673,9 +716,8 @@ test('Duplicate email / student_id conflict prevents creating duplicate profiles
 // 5. Full Callback Route Handler Tests (Scenarios 6-15)
 // ---------------------------------------------------------------------------
 test('Callback route handles cancellation, invalid code, malicious next, wrong tenant, and suspended users', async () => {
-  // Scenario 10: OAuth cancelled
+  // Scenario 10: OAuth cancelled (always redirects to /login)
   resetState()
-  state.cookies.set(OAUTH_SOURCE_COOKIE_NAME, 'login')
   let res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?error=access_denied'))
   assert.equal(res.status, 307)
   assert.equal(res.headers.get('location'), 'https://cslords.it/login?error=oauth_cancelled')
@@ -770,11 +812,10 @@ test('Callback route handles cancellation, invalid code, malicious next, wrong t
   assert.equal(res.headers.get('location'), 'https://cslords.it/pending-verification')
   assert.equal(state.profilesById.get('unv-cb').account_status, 'unverified')
 
-  // Scenario 10 (register source) & 13 (provider disabled)
+  // Scenario 10 & 13 (provider disabled -> always redirects to /login)
   resetState()
-  state.cookies.set(OAUTH_SOURCE_COOKIE_NAME, 'register')
   res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?error=server_error&error_code=provider_disabled'))
-  assert.equal(res.headers.get('location'), 'https://cslords.it/register?error=provider_disabled')
+  assert.equal(res.headers.get('location'), 'https://cslords.it/login?error=provider_disabled')
 
   resetState()
   delete process.env.AZURE_TENANT_ID
@@ -784,12 +825,98 @@ test('Callback route handles cancellation, invalid code, malicious next, wrong t
   res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?code=ok'))
   assert.equal(res.headers.get('location'), 'https://cslords.it/login?error=provider_disabled')
 
-  // Scenario 14 & 15: Preserves OTP signup confirmation & Password Recovery (OTP + PKCE)
+  // Microsoft Graph photo & display name sync for an existing user (preserves role & academic info)
+  resetState()
+  const existingProfile = {
+    id: 'stu-sync-1',
+    email: '42510888.youssef@acu.edu.eg',
+    full_name: 'Old Nickname',
+    avatar_url: null,
+    role: 'student',
+    account_status: 'verified',
+    student_id: '42510888',
+    level_id: 'lvl-2',
+    academic_year: 2,
+    department: 'Computer Science',
+    semester: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  }
+  state.profilesById.set('stu-sync-1', existingProfile)
+  const syncUser = makeAzureUser({
+    id: 'stu-sync-1',
+    email: '42510888.youssef@acu.edu.eg',
+    createdAt: '2026-01-01T00:00:00Z',
+    extraIdentities: [{ provider: 'email', id: 'stu-sync-1', user_id: 'stu-sync-1', identity_id: 'e-sync' }],
+  })
+  state.authUsersById.set('stu-sync-1', syncUser)
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])
+  state.graphMeResponse = () =>
+    new Response(JSON.stringify({ displayName: 'Youssef Mohamed' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  state.graphPhotoResponse = () =>
+    new Response(jpegBytes, {
+      status: 200,
+      headers: { 'content-type': 'image/jpeg', 'content-length': String(jpegBytes.length) },
+    })
+  state.exchangeResult = {
+    data: { user: syncUser, session: { user: syncUser, provider_token: 'ms-graph-token' } },
+    error: null,
+  }
+  res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?code=ok'))
+  assert.equal(res.headers.get('location'), 'https://cslords.it/home')
+  assert.equal(state.storageUploads.length, 1)
+  assert.equal(state.storageUploads[0].bucket, 'avatars')
+  assert.equal(state.storageUploads[0].objectPath, 'microsoft/stu-sync-1.jpg')
+  assert.equal(state.profilesById.get('stu-sync-1').full_name, 'Youssef Mohamed')
+  assert.ok(state.profilesById.get('stu-sync-1').avatar_url.startsWith('https://example.supabase.co/storage/v1/object/public/avatars/microsoft/stu-sync-1.jpg?v='))
+  assert.equal(state.profilesById.get('stu-sync-1').role, 'student')
+  assert.equal(state.profilesById.get('stu-sync-1').student_id, '42510888')
+  assert.equal(state.profilesById.get('stu-sync-1').academic_year, 2)
+
+  // Non-image Graph photo payload is rejected by magic-byte validation and keeps existing avatar_url
+  resetState()
+  const existingWithAvatar = {
+    id: 'stu-sync-2',
+    email: '42510889.salma@acu.edu.eg',
+    full_name: 'Salma',
+    avatar_url: 'https://example.supabase.co/storage/v1/object/public/avatars/existing.png',
+    role: 'admin',
+    account_status: 'verified',
+    student_id: '42510889',
+    level_id: 'lvl-2',
+    academic_year: 2,
+    department: 'Computer Science',
+    semester: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  }
+  state.profilesById.set('stu-sync-2', existingWithAvatar)
+  state.graphMeResponse = () =>
+    new Response(JSON.stringify({ displayName: 'Salma Admin' }), { status: 200 })
+  state.graphPhotoResponse = () =>
+    new Response('<html>not-an-image</html>', {
+      status: 200,
+      headers: { 'content-type': 'image/jpeg' },
+    })
+  const mediaRes = await syncMicrosoftProfileMedia({
+    userId: 'stu-sync-2',
+    providerToken: 'ms-graph-token',
+    fallbackName: 'Salma',
+    currentProfile: existingWithAvatar,
+  })
+  assert.equal(state.storageUploads.length, 0)
+  assert.equal(mediaRes.fullName, 'Salma Admin')
+  assert.equal(mediaRes.avatarUrl, 'https://example.supabase.co/storage/v1/object/public/avatars/existing.png')
+  assert.equal(state.profilesById.get('stu-sync-2').role, 'admin')
+
+  // Scenario 14 & 15: Preserves OTP & PKCE recovery callbacks
   resetState()
   state.profilesById.set('rec-1', {
     id: 'rec-1',
     email: '42510111.omar@acu.edu.eg',
     full_name: 'Omar',
+    avatar_url: null,
     role: 'student',
     account_status: 'verified',
     student_id: '42510111',
@@ -815,19 +942,18 @@ test('Callback route handles cancellation, invalid code, malicious next, wrong t
   assert.equal(res.headers.get('location'), 'https://cslords.it/settings')
 })
 
-test('Scenarios 14-16 UI preservation: login, register, and Microsoft button wiring stay intact', () => {
+test('Microsoft-only UI wiring removes email/password forms and preserves Microsoft button', () => {
   const loginSrc = fs.readFileSync(path.join(ROOT, 'app/(auth)/login/page.tsx'), 'utf8')
   const registerSrc = fs.readFileSync(path.join(ROOT, 'app/(auth)/register/page.tsx'), 'utf8')
   const msBtnSrc = fs.readFileSync(path.join(ROOT, 'components/auth/MicrosoftAuthButton.tsx'), 'utf8')
 
-  assert.match(loginSrc, /signInWithPassword/)
-  assert.match(loginSrc, /resetPasswordForEmail/)
+  assert.doesNotMatch(loginSrc, /signInWithPassword/)
+  assert.doesNotMatch(loginSrc, /resetPasswordForEmail/)
   assert.match(loginSrc, /MicrosoftAuthButton/)
-  assert.match(registerSrc, /signUp/)
-  assert.match(registerSrc, /academic_rules/)
-  assert.match(registerSrc, /MicrosoftAuthButton/)
+  assert.doesNotMatch(registerSrc, /signUp/)
+  assert.match(registerSrc, /redirect\(/)
   assert.match(msBtnSrc, /provider:\s*'azure'/)
-  assert.match(msBtnSrc, /scopes:\s*'email openid profile'/)
+  assert.match(msBtnSrc, /scopes:\s*'email openid profile User\.Read'/)
   assert.match(msBtnSrc, /Continue with Microsoft/)
 })
 

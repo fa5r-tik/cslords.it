@@ -12,7 +12,7 @@ export function FloatingNotice() {
   useEffect(() => {
     // Only show on /login and /register
     if (pathname === '/login' || pathname === '/register') {
-      setShouldRender(true)
+      const mountTimer = setTimeout(() => setShouldRender(true), 0)
       // Slight delay for smooth entrance
       const showTimer = setTimeout(() => setIsVisible(true), 300)
 
@@ -23,12 +23,16 @@ export function FloatingNotice() {
       }, 20000)
 
       return () => {
+        clearTimeout(mountTimer)
         clearTimeout(showTimer)
         clearTimeout(hideTimer)
       }
     } else {
-      setIsVisible(false)
-      setTimeout(() => setShouldRender(false), 500)
+      const hideImmediate = setTimeout(() => {
+        setIsVisible(false)
+        setTimeout(() => setShouldRender(false), 500)
+      }, 0)
+      return () => clearTimeout(hideImmediate)
     }
   }, [pathname])
 
@@ -54,7 +58,7 @@ export function FloatingNotice() {
         </div>
         <div className="flex-1">
          <p className="text-[13px] text-white leading-relaxed font-medium">
-           الموقع ليس له أي علاقة بنظام LMS التابع للجامعه , و يجب انشاء حساب جديد ب استخدام الايميل الجامعي لدخول الموقع
+           الموقع ليس له أي علاقة بنظام LMS التابع للجامعة، ويتم الدخول أو التسجيل مباشرة باستخدام حساب Microsoft الجامعي (الأيميل الجامعي).
 مع العلم ان الموقع في نسخه ( البيتا للتجربه )
           </p>
         </div>

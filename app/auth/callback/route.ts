@@ -15,6 +15,7 @@ import {
 import {
   getConfiguredAzureTenantId,
   reconcileMicrosoftProfile,
+  syncMicrosoftProfileMedia,
   validateMicrosoftIdentity,
 } from '@/lib/auth/microsoft'
 
@@ -129,8 +130,7 @@ export async function GET(request: NextRequest) {
   const pendingCookies = new Map<string, PendingCookie>()
 
   const oauthNextCookie = cookieStore.get(OAUTH_NEXT_COOKIE_NAME)?.value
-  const oauthSourceCookie = cookieStore.get(OAUTH_SOURCE_COOKIE_NAME)?.value
-  const errorReturnPath = oauthSourceCookie === 'register' ? '/register' : '/login'
+  const errorReturnPath = '/login'
 
   const rawNext = searchParams.get('next') ?? oauthNextCookie
   const safeNext = sanitizeRedirectPath(rawNext, '/home')
@@ -363,6 +363,14 @@ export async function GET(request: NextRequest) {
       }
 
       if (reconciliation.outcome === 'pending_verification') {
+        await syncMicrosoftProfileMedia({
+          userId: authoritativeUser.id,
+          providerToken: exchangeData.session?.provider_token,
+          fallbackName: validation.identity.fullName,
+          currentProfile: reconciliation.profile,
+          adminClient,
+        })
+
         await logAuditEvent({
           tableName: 'profiles',
           operation: reconciliation.isNewAccount ? 'INSERT' : 'SELECT',
@@ -383,6 +391,14 @@ export async function GET(request: NextRequest) {
       }
 
       // Outcome === 'verified'
+      await syncMicrosoftProfileMedia({
+        userId: authoritativeUser.id,
+        providerToken: exchangeData.session?.provider_token,
+        fallbackName: validation.identity.fullName,
+        currentProfile: reconciliation.profile,
+        adminClient,
+      })
+
       if (reconciliation.isNewAccount) {
         try {
           await supabase.rpc('auto_enroll_student', {
