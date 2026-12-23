@@ -13,6 +13,11 @@ import {
   sanitizeRedirectPath,
 } from '@/lib/auth/redirects'
 import {
+  MS_GRAPH_TOKEN_COOKIE_NAME,
+  MS_GRAPH_TOKEN_MAX_AGE_SECONDS,
+  sealGraphToken,
+} from '@/lib/auth/graphTokenCookie'
+import {
   getConfiguredAzureTenantId,
   reconcileMicrosoftProfile,
   syncMicrosoftProfileMedia,
@@ -35,6 +40,7 @@ function clearSupabaseAuthCookies(
   pendingCookies: Map<string, PendingCookie>,
   response: NextResponse
 ) {
+  response.cookies.delete(MS_GRAPH_TOKEN_COOKIE_NAME)
   for (const cookie of request.cookies.getAll()) {
     if (cookie.name.startsWith('sb-')) {
       response.cookies.delete(cookie.name)
@@ -363,7 +369,7 @@ export async function GET(request: NextRequest) {
       }
 
       if (reconciliation.outcome === 'pending_verification') {
-        await syncMicrosoftProfileMedia({
+        const syncResult = await syncMicrosoftProfileMedia({
           userId: authoritativeUser.id,
           providerToken: exchangeData.session?.provider_token,
           fallbackName: validation.identity.fullName,
@@ -371,6 +377,26 @@ export async function GET(request: NextRequest) {
           currentProfile: reconciliation.profile,
           adminClient,
         })
+
+        if (exchangeData.session?.provider_token && !syncResult.tokenExpired) {
+          const sealed = sealGraphToken(
+            exchangeData.session.provider_token,
+            authoritativeUser.id
+          )
+          if (sealed) {
+            pendingCookies.set(MS_GRAPH_TOKEN_COOKIE_NAME, {
+              name: MS_GRAPH_TOKEN_COOKIE_NAME,
+              value: sealed,
+              options: {
+                httpOnly: true,
+                sameSite: 'lax',
+                secure: process.env.NODE_ENV === 'production',
+                path: '/',
+                maxAge: MS_GRAPH_TOKEN_MAX_AGE_SECONDS,
+              },
+            })
+          }
+        }
 
         await logAuditEvent({
           tableName: 'profiles',
@@ -392,7 +418,7 @@ export async function GET(request: NextRequest) {
       }
 
       // Outcome === 'verified'
-      await syncMicrosoftProfileMedia({
+      const syncResult = await syncMicrosoftProfileMedia({
         userId: authoritativeUser.id,
         providerToken: exchangeData.session?.provider_token,
         fallbackName: validation.identity.fullName,
@@ -400,6 +426,26 @@ export async function GET(request: NextRequest) {
         currentProfile: reconciliation.profile,
         adminClient,
       })
+
+      if (exchangeData.session?.provider_token && !syncResult.tokenExpired) {
+        const sealed = sealGraphToken(
+          exchangeData.session.provider_token,
+          authoritativeUser.id
+        )
+        if (sealed) {
+          pendingCookies.set(MS_GRAPH_TOKEN_COOKIE_NAME, {
+            name: MS_GRAPH_TOKEN_COOKIE_NAME,
+            value: sealed,
+            options: {
+              httpOnly: true,
+              sameSite: 'lax',
+              secure: process.env.NODE_ENV === 'production',
+              path: '/',
+              maxAge: MS_GRAPH_TOKEN_MAX_AGE_SECONDS,
+            },
+          })
+        }
+      }
 
       if (reconciliation.isNewAccount) {
         try {

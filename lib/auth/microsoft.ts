@@ -282,12 +282,149 @@ export function validateMicrosoftIdentity(
 const PROFILE_SELECT_COLUMNS =
   'id, email, full_name, avatar_url, role, account_status, student_id, level_id, academic_year, department, semester, created_at' as const
 
+const MAX_DATA_URL_IMAGE_BYTES = 256 * 1024
+
+function detectImageMime(bytes: Uint8Array): string | null {
+  if (bytes.length < 12) return null
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png'
+  }
+  // GIF: GIF87a / GIF89a
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return 'image/gif'
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+
+  return null
+}
+
+type GraphPhotoFetchResult =
+  | { status: 'found'; dataUrl: string }
+  | { status: 'not_found' }
+  | { status: 'unauthorized' }
+  | { status: 'error' }
+
+async function tryFetchGraphPhotoEndpoint(
+  endpoint: string,
+  token: string
+): Promise<GraphPhotoFetchResult> {
+  try {
+    const res = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(4000),
+    })
+
+    if (res.status === 401 || res.status === 403) {
+      return { status: 'unauthorized' }
+    }
+    if (res.status === 404) {
+      return { status: 'not_found' }
+    }
+    if (!res.ok) {
+      return { status: 'error' }
+    }
+
+    const contentLenHeader = res.headers.get('content-length')
+    const declaredLength = contentLenHeader ? Number(contentLenHeader) : 0
+    if (declaredLength > MAX_DATA_URL_IMAGE_BYTES) {
+      return { status: 'error' }
+    }
+
+    const arrayBuf = await res.arrayBuffer()
+    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_DATA_URL_IMAGE_BYTES) {
+      return { status: 'error' }
+    }
+
+    const bytes = new Uint8Array(arrayBuf)
+    const mime = detectImageMime(bytes)
+    if (!mime) {
+      return { status: 'error' }
+    }
+
+    return {
+      status: 'found',
+      dataUrl: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
+    }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+async function fetchMicrosoftGraphPhotoDataUrl(token: string): Promise<GraphPhotoFetchResult> {
+  // Fast path: 96x96 thumbnail (tiny JPEG, ~3-15 KB)
+  const primary = await tryFetchGraphPhotoEndpoint(
+    'https://graph.microsoft.com/v1.0/me/photos/96x96/$value',
+    token
+  )
+  if (primary.status === 'found' || primary.status === 'unauthorized') {
+    return primary
+  }
+
+  // Fallback to default best-available Graph photo when 96x96 bucket does not exist
+  const fallback = await tryFetchGraphPhotoEndpoint(
+    'https://graph.microsoft.com/v1.0/me/photo/$value',
+    token
+  )
+  if (fallback.status !== 'error') {
+    return fallback
+  }
+
+  // If raw photo was too large (> 256 KB), try smaller standard thumbnail buckets
+  for (const size of ['120x120', '64x64', '48x48']) {
+    const sized = await tryFetchGraphPhotoEndpoint(
+      `https://graph.microsoft.com/v1.0/me/photos/${size}/$value`,
+      token
+    )
+    if (sized.status === 'found' || sized.status === 'unauthorized') {
+      return sized
+    }
+  }
+
+  return { status: 'error' }
+}
+
+export interface SyncMicrosoftProfileMediaResult {
+  fullName: string | null
+  avatarUrl: string | null
+  updated: boolean
+  tokenExpired: boolean
+}
+
 /**
  * Synchronizes the user's Microsoft display name (via Microsoft Graph `/v1.0/me`
- * or OIDC `id_token`) and any direct public `https://` OIDC avatar URL onto
- * `public.profiles` without uploading files to Supabase Storage.
+ * or OIDC `id_token`) and compact profile photo thumbnail (from Microsoft Graph
+ * `/v1.0/me/photos/96x96/$value` / `/v1.0/me/photo/$value`) onto `public.profiles`
+ * as a compact `data:` URL — without uploading files to Supabase Storage.
  *
- * Non-fatal: falls back to OIDC claims if Graph is unreachable.
+ * When Microsoft Graph authoritatively reports no photo (HTTP 404), clears `avatar_url`
+ * to `null` so the UI reverts to the default initial-letter avatar.
  */
 export async function syncMicrosoftProfileMedia(params: {
   userId: string
@@ -296,43 +433,77 @@ export async function syncMicrosoftProfileMedia(params: {
   oidcAvatarUrl?: string | null
   currentProfile: ProfileSnapshot
   adminClient?: ReturnType<typeof createAdminClient>
-}): Promise<{ fullName: string | null; avatarUrl: string | null }> {
+}): Promise<SyncMicrosoftProfileMediaResult> {
   const adminClient = params.adminClient ?? createAdminClient()
   let resolvedName = params.fallbackName ? params.fallbackName.trim().slice(0, 120) : null
-  const resolvedAvatarUrl = params.oidcAvatarUrl ?? null
+  let tokenExpired = false
+  let photoResult: GraphPhotoFetchResult = { status: 'error' }
 
   if (params.providerToken && params.providerToken.trim()) {
     const token = params.providerToken.trim()
 
-    // Fetch authoritative displayName from Microsoft Graph /me
-    try {
-      const meRes = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName', {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(3500),
-      })
-      if (meRes.ok) {
-        const meJson = (await meRes.json()) as { displayName?: unknown }
-        if (typeof meJson.displayName === 'string' && meJson.displayName.trim()) {
-          resolvedName = meJson.displayName.trim().slice(0, 120)
+    const [meOutcome, fetchedPhoto] = await Promise.all([
+      (async () => {
+        try {
+          const meRes = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName', {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(3500),
+          })
+          if (meRes.status === 401 || meRes.status === 403) {
+            return { expired: true, name: null as string | null }
+          }
+          if (meRes.ok) {
+            const meJson = (await meRes.json()) as { displayName?: unknown }
+            if (typeof meJson.displayName === 'string' && meJson.displayName.trim()) {
+              return { expired: false, name: meJson.displayName.trim().slice(0, 120) }
+            }
+          }
+        } catch {
+          // Fall back to ID token full_name if Graph /me fails or times out
         }
-      }
-    } catch {
-      // Fall back to ID token full_name if Graph /me fails or times out
+        return { expired: false, name: null as string | null }
+      })(),
+      fetchMicrosoftGraphPhotoDataUrl(token),
+    ])
+
+    if (meOutcome.name) {
+      resolvedName = meOutcome.name
+    }
+    photoResult = fetchedPhoto
+    if (meOutcome.expired || fetchedPhoto.status === 'unauthorized') {
+      tokenExpired = true
     }
   }
 
-  // Update only safe presentation fields (`full_name` and direct external `avatar_url`), never roles or status
+  // Update only safe presentation fields (`full_name` and Microsoft `avatar_url`), never roles or status
   const updates: Database['public']['Tables']['profiles']['Update'] = {}
   if (resolvedName && resolvedName !== params.currentProfile.full_name) {
     updates.full_name = resolvedName
   }
-  if (resolvedAvatarUrl && resolvedAvatarUrl !== params.currentProfile.avatar_url) {
-    updates.avatar_url = resolvedAvatarUrl
+
+  let nextAvatarUrl: string | null | undefined = undefined
+  if (photoResult.status === 'found') {
+    nextAvatarUrl = photoResult.dataUrl
+  } else if (photoResult.status === 'not_found') {
+    nextAvatarUrl = params.oidcAvatarUrl ?? null
+  } else if (params.oidcAvatarUrl) {
+    nextAvatarUrl = params.oidcAvatarUrl
   }
 
+  if (nextAvatarUrl !== undefined && nextAvatarUrl !== params.currentProfile.avatar_url) {
+    updates.avatar_url = nextAvatarUrl
+  }
+
+  let updated = false
   if (Object.keys(updates).length > 0) {
     try {
-      await adminClient.from('profiles').update(updates).eq('id', params.userId)
+      const { error: updateErr } = await adminClient
+        .from('profiles')
+        .update(updates)
+        .eq('id', params.userId)
+      if (!updateErr) {
+        updated = true
+      }
     } catch {
       // Non-fatal presentation update failure
     }
@@ -340,7 +511,10 @@ export async function syncMicrosoftProfileMedia(params: {
 
   return {
     fullName: resolvedName ?? params.currentProfile.full_name,
-    avatarUrl: resolvedAvatarUrl ?? params.currentProfile.avatar_url,
+    avatarUrl:
+      nextAvatarUrl !== undefined ? nextAvatarUrl : params.currentProfile.avatar_url,
+    updated,
+    tokenExpired,
   }
 }
 
