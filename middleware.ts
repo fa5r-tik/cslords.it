@@ -1,6 +1,20 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+function redirectPreservingCookies(targetUrl: URL, sourceResponse: NextResponse): NextResponse {
+  const redirectResponse = NextResponse.redirect(targetUrl)
+  sourceResponse.cookies.getAll().forEach((cookie) => {
+    redirectResponse.cookies.set(cookie)
+  })
+  for (const headerName of ['cache-control', 'expires', 'pragma']) {
+    const headerVal = sourceResponse.headers.get(headerName)
+    if (headerVal) {
+      redirectResponse.headers.set(headerName, headerVal)
+    }
+  }
+  return redirectResponse
+}
+
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -31,46 +45,77 @@ export async function middleware(request: NextRequest) {
   try {
     const { data } = await supabase.auth.getUser()
     user = data?.user || null
-  } catch (e) {
+  } catch {
     user = null
   }
 
   const url = request.nextUrl.clone()
-  const isAuthRoute =
-    url.pathname.startsWith('/login') ||
-    url.pathname.startsWith('/register') ||
-    url.pathname.startsWith('/confirm') ||
-    url.pathname.startsWith('/auth/callback') ||
-    url.pathname.startsWith('/suspended')
+  const pathname = url.pathname
 
-  // Protect app routes (home, courses, dashboard, grades, assignments, discussions, profile, settings, admin)
-  if (!user && !isAuthRoute && url.pathname !== '/') {
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
+  const isCallbackRoute = pathname.startsWith('/auth/callback')
+  const isSuspendedRoute = pathname.startsWith('/suspended')
+  const isPendingRoute = pathname.startsWith('/pending-verification')
+  const isPublicAuthPage =
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/register') ||
+    pathname.startsWith('/confirm')
+
+  // Always let the OAuth/OTP callback handler process requests unobstructed
+  if (isCallbackRoute) {
+    return supabaseResponse
   }
 
-  if (user && isAuthRoute && !url.pathname.startsWith('/auth/callback')) {
-    url.pathname = '/home'
-    return NextResponse.redirect(url)
-  }
-
-  // ─── Admin Route Server-Side Authorization ────────────────────────────────
-  // Protect all /admin/** routes. This is the REAL security layer.
-  // RoleGuard in the client is only UX — it cannot be relied upon for security.
-  if (user && url.pathname.startsWith('/admin')) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-
-    if (!profile || profile.role !== 'admin') {
-      // Non-admin user attempting to access an admin route
-      url.pathname = '/home'
-      return NextResponse.redirect(url)
+  // Unauthenticated requests
+  if (!user) {
+    if (isPublicAuthPage || isSuspendedRoute || pathname === '/') {
+      return supabaseResponse
     }
+
+    url.pathname = '/login'
+    return redirectPreservingCookies(url, supabaseResponse)
   }
-  // ─────────────────────────────────────────────────────────────────────────
+
+  // Authenticated requests: inspect authoritative profile role & account status
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, account_status')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  // 1. Suspended accounts must never access application routes
+  if (profile?.account_status === 'suspended') {
+    await supabase.auth.signOut({ scope: 'local' })
+    if (isSuspendedRoute) {
+      return supabaseResponse
+    }
+    url.pathname = '/suspended'
+    url.search = ''
+    return redirectPreservingCookies(url, supabaseResponse)
+  }
+
+  // 2. Unverified / pending-classification / missing-profile accounts are restricted
+  if (!profile || profile.account_status !== 'verified') {
+    if (isPendingRoute || isSuspendedRoute) {
+      return supabaseResponse
+    }
+    url.pathname = '/pending-verification'
+    url.search = ''
+    return redirectPreservingCookies(url, supabaseResponse)
+  }
+
+  // 3. Verified users visiting auth/gate routes should go to /home
+  if (isPublicAuthPage || isPendingRoute) {
+    url.pathname = '/home'
+    url.search = ''
+    return redirectPreservingCookies(url, supabaseResponse)
+  }
+
+  // 4. Admin route server-side authorization
+  if (pathname.startsWith('/admin') && profile.role !== 'admin') {
+    url.pathname = '/home'
+    url.search = ''
+    return redirectPreservingCookies(url, supabaseResponse)
+  }
 
   return supabaseResponse
 }

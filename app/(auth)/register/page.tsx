@@ -1,12 +1,35 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { MicrosoftAuthButton } from '@/components/auth/MicrosoftAuthButton'
+import { getAuthErrorMessage, type BilingualAuthMessage } from '@/lib/auth/errors'
+
+function QueryOAuthErrorBanner({ dismissed }: { dismissed: boolean }) {
+  const searchParams = useSearchParams()
+  const queryErrorParam = searchParams.get('error')
+  if (dismissed || !queryErrorParam) return null
+
+  const msg = getAuthErrorMessage(queryErrorParam)
+  if (!msg) return null
+
+  return (
+    <div
+      role="alert"
+      className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/40 text-red-300 text-xs font-medium text-center space-y-1.5"
+    >
+      <p>{msg.en}</p>
+      <p dir="rtl" className="text-[11px] text-red-200/90 leading-relaxed">
+        {msg.ar}
+      </p>
+    </div>
+  )
+}
 
 export default function RegisterPage() {
   const [fullName, setFullName] = useState('')
@@ -14,6 +37,8 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('')
 
   const [error, setError] = useState<string | null>(null)
+  const [oauthError, setOauthError] = useState<BilingualAuthMessage | null>(null)
+  const [dismissedQueryError, setDismissedQueryError] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({})
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -23,6 +48,8 @@ export default function RegisterPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    setOauthError(null)
+    setDismissedQueryError(true)
     setFieldErrors({})
     setSuccessMsg(null)
     setIsLoading(true)
@@ -63,7 +90,7 @@ export default function RegisterPage() {
     }
 
     try {
-      const { data, error } = await supabase.auth.signUp({
+      const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,
         options: {
@@ -74,8 +101,8 @@ export default function RegisterPage() {
         },
       })
 
-      if (error) {
-        setError(error.message)
+      if (signUpError) {
+        setError(signUpError.message)
         setIsLoading(false)
         return
       }
@@ -90,7 +117,7 @@ export default function RegisterPage() {
           router.push('/login')
         }, 3000)
       }
-    } catch (err: any) {
+    } catch {
       setError('An unexpected error occurred.')
       setIsLoading(false)
     }
@@ -99,6 +126,7 @@ export default function RegisterPage() {
   return (
     <div suppressHydrationWarning className="lms-card p-8 shadow-[0_0_30px_rgba(46,111,217,0.2)]">
       <div className="text-center mb-8">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/logo.png"
           alt="Cs Lords Logo"
@@ -107,17 +135,38 @@ export default function RegisterPage() {
         <h1 className="text-2xl font-extrabold text-white tracking-wide">
           Join <span className="glow-heading">Cs Lords</span>
         </h1>
-
       </div>
 
       {error && (
-        <div className="mb-6 p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium text-center">
+        <div
+          role="alert"
+          className="mb-6 p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium text-center"
+        >
           {error}
         </div>
       )}
 
+      {oauthError ? (
+        <div
+          role="alert"
+          className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/40 text-red-300 text-xs font-medium text-center space-y-1.5"
+        >
+          <p>{oauthError.en}</p>
+          <p dir="rtl" className="text-[11px] text-red-200/90 leading-relaxed">
+            {oauthError.ar}
+          </p>
+        </div>
+      ) : (
+        <Suspense fallback={null}>
+          <QueryOAuthErrorBanner dismissed={dismissedQueryError} />
+        </Suspense>
+      )}
+
       {successMsg && (
-        <div className="mb-6 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 text-xs font-medium text-center">
+        <div
+          role="status"
+          className="mb-6 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 text-xs font-medium text-center"
+        >
           {successMsg}
         </div>
       )}
@@ -152,16 +201,33 @@ export default function RegisterPage() {
           error={fieldErrors.password}
         />
 
-
         <Button type="submit" isLoading={isLoading} className="w-full">
           Create Account <ArrowRight className="w-4 h-4" />
         </Button>
       </form>
 
+      <div suppressHydrationWarning className="mt-5">
+        <MicrosoftAuthButton
+          source="register"
+          disabled={isLoading}
+          onStart={() => {
+            setError(null)
+            setFieldErrors({})
+            setSuccessMsg(null)
+            setDismissedQueryError(true)
+          }}
+          onError={(msg) => setOauthError(msg)}
+        />
+      </div>
+
       <div suppressHydrationWarning className="mt-6 text-center border-t border-slate-700/60 pt-6">
         <p suppressHydrationWarning className="text-xs text-[var(--text-secondary)]">
           Already registered?{' '}
-          <Link suppressHydrationWarning href="/login" className="text-[var(--blue-glow)] font-semibold hover:underline">
+          <Link
+            suppressHydrationWarning
+            href="/login"
+            className="text-[var(--blue-glow)] font-semibold hover:underline"
+          >
             Sign in here
           </Link>
         </p>
