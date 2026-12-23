@@ -1013,6 +1013,7 @@ test('Microsoft-only UI wiring removes email/password forms and preserves Micros
   assert.match(registerSrc, /redirect\(/)
   assert.match(msBtnSrc, /provider:\s*'azure'/)
   assert.match(msBtnSrc, /scopes:\s*'email openid profile User\.Read'/)
+  assert.match(msBtnSrc, /prompt:\s*'select_account'/)
   assert.match(msBtnSrc, /Continue with Microsoft/)
 })
 

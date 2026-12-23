@@ -37,6 +37,9 @@ CS Lords uses **Supabase Auth (PKCE flow)** as the unified authentication backbo
      options: {
        scopes: 'email openid profile User.Read',
        redirectTo: `${window.location.origin}/auth/callback`,
+       queryParams: {
+         prompt: 'select_account',
+       },
      },
    })
    ```
