@@ -49,7 +49,7 @@ export function Navbar() {
       try {
         const storageKey = 'cslords_ms_sync_ts'
         const lastSync = Number(window.sessionStorage.getItem(storageKey) || '0')
-        if (Date.now() - lastSync < 30_000) {
+        if (Date.now() - lastSync < 15_000) {
           return
         }
         window.sessionStorage.setItem(storageKey, String(Date.now()))

@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { updateOwnProfileAction } from './actions'
@@ -17,7 +16,6 @@ type ProfileRow = Database['public']['Tables']['profiles']['Row']
 export default function ProfilePage() {
   const [profile, setProfile] = useState<ProfileRow | null>(null)
   const [bio, setBio] = useState('')
-  const [avatarUrl, setAvatarUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -26,10 +24,11 @@ export default function ProfilePage() {
   const supabase = createClient()
 
   useEffect(() => {
+    let active = true
     async function loadProfile() {
       setLoading(true)
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      if (!user || !active) return
 
       const { data } = await supabase
         .from('profiles')
@@ -37,16 +36,38 @@ export default function ProfilePage() {
         .eq('id', user.id)
         .single()
 
-      if (data) {
+      if (data && active) {
         setProfile(data)
         setBio(data.bio || '')
-        setAvatarUrl(data.avatar_url || '')
       }
 
-      setLoading(false)
+      if (active) {
+        setLoading(false)
+      }
     }
 
-    loadProfile()
+    const handleProfileSynced = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ fullName?: string | null; avatarUrl?: string | null }>
+      ).detail
+      if (!detail) return
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              full_name: detail.fullName !== undefined ? detail.fullName : prev.full_name,
+              avatar_url: detail.avatarUrl !== undefined ? detail.avatarUrl : prev.avatar_url,
+            }
+          : prev
+      )
+    }
+
+    void loadProfile()
+    window.addEventListener('cslords:profile-synced', handleProfileSynced)
+    return () => {
+      active = false
+      window.removeEventListener('cslords:profile-synced', handleProfileSynced)
+    }
   }, [supabase])
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
@@ -58,7 +79,6 @@ export default function ProfilePage() {
 
     const result = await updateOwnProfileAction({
       bio,
-      avatarUrl,
     })
 
     setSaving(false)
@@ -66,7 +86,6 @@ export default function ProfilePage() {
       if (result.profile) {
         setProfile((prev) => (prev ? { ...prev, ...result.profile } : prev))
         setBio(result.profile.bio || '')
-        setAvatarUrl(result.profile.avatar_url || '')
       }
       setSuccessMsg('Profile updated successfully!')
       router.refresh()
@@ -101,9 +120,9 @@ export default function ProfilePage() {
           {/* Header Avatar Display */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-700/60">
             <div className="flex items-center gap-4">
-              {avatarUrl ? (
+              {profile?.avatar_url ? (
                 <img
-                  src={avatarUrl}
+                  src={profile.avatar_url}
                   alt="Profile Avatar"
                   className="w-16 h-16 rounded-full object-cover border-2 border-[var(--blue-border)] shadow-[0_0_15px_var(--blue-glow)]"
                 />
@@ -198,12 +217,26 @@ export default function ProfilePage() {
               />
             </div>
 
-            <Input
-              label="Avatar Image URL"
-              placeholder="https://images.unsplash.com/photo-..."
-              value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
-            />
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
+                <Lock className="w-3.5 h-3.5 text-slate-400" />
+                Profile Photo (Read-only)
+              </label>
+              <input
+                disabled
+                readOnly
+                aria-readonly="true"
+                value={
+                  profile?.avatar_url
+                    ? 'Synced from your ACU Microsoft account'
+                    : 'Default initial avatar (no Microsoft photo set)'
+                }
+                className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Updates automatically when you change or remove your photo on Microsoft.
+              </p>
+            </div>
 
             <div className="pt-4 border-t border-slate-700/60 flex justify-end">
               <Button type="submit" isLoading={saving} className="text-xs">
