@@ -1,171 +1,32 @@
-'use client'
+import { redirect } from 'next/navigation'
+import { isAuthErrorCode } from '@/lib/auth/errors'
+import { sanitizeRedirectPath } from '@/lib/auth/redirects'
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
-import { ArrowRight } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
+/**
+ * Legacy registration route redirected to `/login`, where new and existing ACU
+ * accounts authenticate exclusively via Microsoft Entra ID.
+ */
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const params = await searchParams
+  const query = new URLSearchParams()
 
-export default function RegisterPage() {
-  const [fullName, setFullName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const rawError = typeof params.error === 'string' ? params.error : null
+  if (rawError && isAuthErrorCode(rawError)) {
+    query.set('error', rawError)
+  }
 
-  const [error, setError] = useState<string | null>(null)
-  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({})
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const router = useRouter()
-  const supabase = createClient()
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setFieldErrors({})
-    setSuccessMsg(null)
-    setIsLoading(true)
-
-    const emailPattern = /^\d{8}\.[a-zA-Z]+@acu\.edu\.eg$/
-    if (!emailPattern.test(email.toLowerCase().trim())) {
-      setFieldErrors({ email: 'الايميل مرفوض. الشكل الصحيح: 12345678.name@acu.edu.eg' })
-      setIsLoading(false)
-      return
-    }
-
-    const studentIdMatch = email.toLowerCase().trim().match(/^(\d{8})/)
-    if (studentIdMatch) {
-      const studentId = studentIdMatch[1]
-      const prefix = studentId.substring(0, 5)
-
-      const { data: ruleData } = await supabase
-        .from('academic_rules')
-        .select('id')
-        .eq('prefix', prefix)
-        .maybeSingle()
-
-      if (!ruleData) {
-        if (prefix.startsWith('42')) {
-          setFieldErrors({ email: 'التسجيل غير متاح لهذا الآي دي حالياً. الدفعة غير مسجلة في النظام.' })
-        } else {
-          setFieldErrors({ email: 'أنت لست طالباً في كلية الحاسبات والمعلومات. التسجيل مقتصر على طلاب الكلية فقط.' })
-        }
-        setIsLoading(false)
-        return
-      }
-    }
-
-    if (password.length < 6) {
-      setFieldErrors({ password: 'Password must be at least 6 characters long.' })
-      setIsLoading(false)
-      return
-    }
-
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-            role: 'student',
-          },
-        },
-      })
-
-      if (error) {
-        setError(error.message)
-        setIsLoading(false)
-        return
-      }
-
-      if (data.session) {
-        router.push('/home')
-        router.refresh()
-      } else {
-        setIsLoading(false)
-        setSuccessMsg('Please check your (Outlook Mail App) to verify your account. Redirecting to login...')
-        setTimeout(() => {
-          router.push('/login')
-        }, 3000)
-      }
-    } catch (err: any) {
-      setError('An unexpected error occurred.')
-      setIsLoading(false)
+  const rawNext = typeof params.next === 'string' ? params.next : null
+  if (rawNext) {
+    const safeNext = sanitizeRedirectPath(rawNext, '')
+    if (safeNext) {
+      query.set('next', safeNext)
     }
   }
 
-  return (
-    <div suppressHydrationWarning className="lms-card p-8 shadow-[0_0_30px_rgba(46,111,217,0.2)]">
-      <div className="text-center mb-8">
-        <img
-          src="/logo.png"
-          alt="Cs Lords Logo"
-          className="w-16 h-16 mx-auto object-contain drop-shadow-[0_0_15px_rgba(30,144,255,0.6)] mb-3"
-        />
-        <h1 className="text-2xl font-extrabold text-white tracking-wide">
-          Join <span className="glow-heading">Cs Lords</span>
-        </h1>
-
-      </div>
-
-      {error && (
-        <div className="mb-6 p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium text-center">
-          {error}
-        </div>
-      )}
-
-      {successMsg && (
-        <div className="mb-6 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 text-xs font-medium text-center">
-          {successMsg}
-        </div>
-      )}
-
-      <form suppressHydrationWarning onSubmit={handleRegister} className="space-y-5">
-        <Input
-          label="Full Name"
-          type="text"
-          required
-          placeholder="Mix"
-          value={fullName}
-          onChange={(e) => setFullName(e.target.value)}
-        />
-
-        <Input
-          label="Email Address (@acu.edu.eg)"
-          type="email"
-          required
-          placeholder="id.name@acu.edu.eg"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          error={fieldErrors.email}
-        />
-
-        <Input
-          label="Password"
-          type="password"
-          required
-          placeholder="At least 6 characters"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          error={fieldErrors.password}
-        />
-
-
-        <Button type="submit" isLoading={isLoading} className="w-full">
-          Create Account <ArrowRight className="w-4 h-4" />
-        </Button>
-      </form>
-
-      <div suppressHydrationWarning className="mt-6 text-center border-t border-slate-700/60 pt-6">
-        <p suppressHydrationWarning className="text-xs text-[var(--text-secondary)]">
-          Already registered?{' '}
-          <Link suppressHydrationWarning href="/login" className="text-[var(--blue-glow)] font-semibold hover:underline">
-            Sign in here
-          </Link>
-        </p>
-      </div>
-    </div>
-  )
+  const qs = query.toString()
+  redirect(qs ? `/login?${qs}` : '/login')
 }

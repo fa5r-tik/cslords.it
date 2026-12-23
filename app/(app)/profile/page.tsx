@@ -1,22 +1,28 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { User, Mail, Shield, Save, CheckCircle2, GraduationCap, IdCard } from 'lucide-react'
+import { updateOwnProfileAction } from './actions'
+import { Save, CheckCircle2, GraduationCap, Lock, AlertCircle } from 'lucide-react'
 import { academicYearLabel } from '@/lib/utils/academic'
+import type { Database } from '@/types/database.types'
+
+type ProfileRow = Database['public']['Tables']['profiles']['Row']
 
 export default function ProfilePage() {
-  const [profile, setProfile] = useState<any>(null)
-  const [fullName, setFullName] = useState('')
+  const [profile, setProfile] = useState<ProfileRow | null>(null)
   const [bio, setBio] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const router = useRouter()
   const supabase = createClient()
 
   useEffect(() => {
@@ -33,7 +39,6 @@ export default function ProfilePage() {
 
       if (data) {
         setProfile(data)
-        setFullName(data.full_name || '')
         setBio(data.bio || '')
         setAvatarUrl(data.avatar_url || '')
       }
@@ -49,21 +54,25 @@ export default function ProfilePage() {
     if (!profile) return
     setSaving(true)
     setSuccessMsg(null)
+    setErrorMsg(null)
 
-    // IMPORTANT: Note that `role` and classification fields are excluded from the update payload to enforce security
-    const { error } = await supabase
-      .from('profiles')
-      .update({
-        full_name: fullName,
-        bio: bio,
-        avatar_url: avatarUrl || null,
-      })
-      .eq('id', profile.id)
+    const result = await updateOwnProfileAction({
+      bio,
+      avatarUrl,
+    })
 
     setSaving(false)
-    if (!error) {
+    if (result.success) {
+      if (result.profile) {
+        setProfile((prev) => (prev ? { ...prev, ...result.profile } : prev))
+        setBio(result.profile.bio || '')
+        setAvatarUrl(result.profile.avatar_url || '')
+      }
       setSuccessMsg('Profile updated successfully!')
+      router.refresh()
       setTimeout(() => setSuccessMsg(null), 3000)
+    } else {
+      setErrorMsg(result.error || 'Failed to update profile.')
     }
   }
 
@@ -100,12 +109,12 @@ export default function ProfilePage() {
                 />
               ) : (
                 <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] flex items-center justify-center font-extrabold text-white text-xl border-2 border-[var(--blue-border)] shadow-[0_0_15px_var(--blue-glow)]">
-                  {fullName?.charAt(0) || profile?.email?.charAt(0) || 'U'}
+                  {profile?.full_name?.charAt(0) || profile?.email?.charAt(0) || 'U'}
                 </div>
               )}
 
               <div>
-                <h2 className="text-lg font-bold text-white">{fullName || 'User'}</h2>
+                <h2 className="text-lg font-bold text-white">{profile?.full_name || 'User'}</h2>
                 <p className="text-xs text-slate-400">{profile?.email}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5 items-center">
                   <Badge variant="red">{profile?.role}</Badge>
@@ -138,13 +147,30 @@ export default function ProfilePage() {
             </div>
           )}
 
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" /> {errorMsg}
+            </div>
+          )}
+
           <form onSubmit={handleUpdateProfile} className="space-y-4">
-            <Input
-              label="Full Name"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
+                <Lock className="w-3.5 h-3.5 text-slate-400" />
+                Full Name (Read-only)
+              </label>
+              <input
+                disabled
+                readOnly
+                aria-readonly="true"
+                value={profile?.full_name || ''}
+                placeholder="Synced on Microsoft sign-in"
+                className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Synced from your ACU Microsoft account and cannot be edited manually.
+              </p>
+            </div>
 
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
@@ -152,6 +178,8 @@ export default function ProfilePage() {
               </label>
               <input
                 disabled
+                readOnly
+                aria-readonly="true"
                 value={profile?.email || ''}
                 className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3.5 py-2.5 text-sm text-slate-500 cursor-not-allowed"
               />

@@ -15,14 +15,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     const checkStatus = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (user) {
-        const { data } = await supabase.from('profiles').select('account_status').eq('id', user.id).single()
+        const { data } = await supabase
+          .from('profiles')
+          .select('account_status')
+          .eq('id', user.id)
+          .maybeSingle()
+
         if (data?.account_status === 'suspended') {
-          await supabase.auth.signOut()
+          await supabase.auth.signOut({ scope: 'local' })
           router.push('/suspended')
+        } else if (!data || data.account_status !== 'verified') {
+          router.push('/pending-verification')
         }
       }
     }
-    checkStatus()
+    void checkStatus()
   }, [pathname, router, supabase])
   return (
     <div suppressHydrationWarning className="min-h-screen flex flex-col bg-transparent">

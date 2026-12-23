@@ -6,12 +6,21 @@ import { createClient } from '@/lib/supabase/client'
 import { RoleGuard } from '@/components/auth/RoleGuard'
 import { Badge } from '@/components/ui/Badge'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { updateUserRoleAction } from '../actions'
-import { UserRole } from '@/types/database.types'
-import { Users, Shield, ArrowLeft, CheckCircle2, AlertCircle } from 'lucide-react'
+import { updateUserAccountStatusAction, updateUserRoleAction } from '../actions'
+import type { UserAccountStatus, UserRole } from '@/types/database.types'
+import { Users, ArrowLeft, CheckCircle2, AlertCircle } from 'lucide-react'
+
+interface AdminProfileRow {
+  id: string
+  email: string
+  full_name: string | null
+  role: UserRole
+  account_status: UserAccountStatus | null
+  created_at: string
+}
 
 export default function UserManagementPage() {
-  const [users, setUsers] = useState<any[]>([])
+  const [users, setUsers] = useState<AdminProfileRow[]>([])
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
@@ -19,24 +28,33 @@ export default function UserManagementPage() {
   const supabase = createClient()
 
   useEffect(() => {
-    loadUsers()
-  }, [])
+    let active = true
 
-  async function loadUsers() {
-    setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      setCurrentUserId(user.id)
+    async function fetchUsers() {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+
+      const { data } = await supabase
+        .from('profiles')
+        .select('id, email, full_name, role, account_status, created_at')
+        .order('created_at', { ascending: false })
+
+      if (!active) return
+      if (user) {
+        setCurrentUserId(user.id)
+      }
+      if (data) {
+        setUsers(data as AdminProfileRow[])
+      }
+      setLoading(false)
     }
 
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: false })
-
-    if (data) setUsers(data)
-    setLoading(false)
-  }
+    void fetchUsers()
+    return () => {
+      active = false
+    }
+  }, [supabase])
 
   const handleRoleChange = async (targetUserId: string, newRole: UserRole) => {
     setUpdatingId(targetUserId)
@@ -52,8 +70,37 @@ export default function UserManagementPage() {
       } else {
         setStatusMsg({ type: 'error', text: res.error || 'Failed to update user role.' })
       }
-    } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err.message || 'Failed to update user role.' })
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to update user role.'
+      setStatusMsg({ type: 'error', text: message })
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
+  const handleAccountStatusChange = async (
+    targetUserId: string,
+    newStatus: UserAccountStatus
+  ) => {
+    setUpdatingId(targetUserId)
+    setStatusMsg(null)
+
+    try {
+      const res = await updateUserAccountStatusAction(targetUserId, newStatus)
+      if (res.success) {
+        setStatusMsg({ type: 'success', text: 'Account status updated successfully!' })
+        setUsers((prev) =>
+          prev.map((u) => (u.id === targetUserId ? { ...u, account_status: newStatus } : u))
+        )
+      } else {
+        setStatusMsg({
+          type: 'error',
+          text: res.error || 'Failed to update account status.',
+        })
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to update account status.'
+      setStatusMsg({ type: 'error', text: message })
     } finally {
       setUpdatingId(null)
     }
@@ -74,7 +121,7 @@ export default function UserManagementPage() {
             <Users className="w-8 h-8 text-amber-400" /> User & Role <span className="glow-heading">Management</span>
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Promote registered users to Teachers or Administrators. Role changes update permissions instantly.
+            Promote registered users to Teachers or Administrators and verify or suspend accounts.
           </p>
         </div>
 
@@ -106,65 +153,111 @@ export default function UserManagementPage() {
                     <th className="p-4">User</th>
                     <th className="p-4">Email</th>
                     <th className="p-4">Current Role</th>
+                    <th className="p-4">Account Status</th>
                     <th className="p-4">Joined Date</th>
                     <th className="p-4 text-right">Change Role</th>
+                    <th className="p-4 text-right">Change Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-800/40 transition">
-                      <td className="p-4 font-semibold text-white">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-7 h-7 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
-                            {u.full_name?.charAt(0) || u.email.charAt(0)}
-                          </div>
-                          <span>{u.full_name || 'User'}</span>
-                          {u.id === currentUserId && (
-                            <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30">
-                              You
+                  {users.map((u) => {
+                    const effectiveStatus = u.account_status ?? 'unverified'
+                    return (
+                      <tr key={u.id} className="hover:bg-slate-800/40 transition">
+                        <td className="p-4 font-semibold text-white">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 shrink-0 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
+                              {u.full_name?.charAt(0) || u.email.charAt(0)}
+                            </div>
+                            <span
+                              title={u.full_name || 'User'}
+                              className="truncate max-w-[200px]"
+                            >
+                              {u.full_name || 'User'}
                             </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-4 text-slate-400">{u.email}</td>
-                      <td className="p-4">
-                        <Badge
-                          variant={
-                            u.role === 'admin'
-                              ? 'amber'
-                              : u.role === 'teacher'
-                              ? 'red'
-                              : 'blue'
-                          }
-                        >
-                          {u.role}
-                        </Badge>
-                      </td>
-                      <td className="p-4 text-slate-400">
-                        {new Date(u.created_at).toLocaleDateString()}
-                      </td>
-                      <td className="p-4 text-right">
-                        {u.id === currentUserId ? (
-                          <span className="text-[11px] text-slate-500 italic">
-                            (Current User)
-                          </span>
-                        ) : (
-                          <select
-                            disabled={updatingId === u.id}
-                            value={u.role}
-                            onChange={(e) =>
-                              handleRoleChange(u.id, e.target.value as UserRole)
+                            {u.id === currentUserId && (
+                              <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30">
+                                You
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-4 text-slate-400">{u.email}</td>
+                        <td className="p-4">
+                          <Badge
+                            variant={
+                              u.role === 'admin'
+                                ? 'amber'
+                                : u.role === 'teacher'
+                                ? 'red'
+                                : 'blue'
                             }
-                            className="bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-50"
                           >
-                            <option value="student">Student</option>
-                            <option value="teacher">Teacher</option>
-                            <option value="admin">Admin</option>
-                          </select>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                            {u.role}
+                          </Badge>
+                        </td>
+                        <td className="p-4">
+                          <Badge
+                            variant={
+                              effectiveStatus === 'verified'
+                                ? 'green'
+                                : effectiveStatus === 'suspended'
+                                ? 'red'
+                                : 'amber'
+                            }
+                          >
+                            {effectiveStatus}
+                          </Badge>
+                        </td>
+                        <td className="p-4 text-slate-400">
+                          {new Date(u.created_at).toLocaleDateString()}
+                        </td>
+                        <td className="p-4 text-right">
+                          {u.id === currentUserId ? (
+                            <span className="text-[11px] text-slate-500 italic">
+                              (Current User)
+                            </span>
+                          ) : (
+                            <select
+                              disabled={updatingId === u.id}
+                              value={u.role}
+                              onChange={(e) =>
+                                handleRoleChange(u.id, e.target.value as UserRole)
+                              }
+                              className="bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                            >
+                              <option value="student">Student</option>
+                              <option value="teacher">Teacher</option>
+                              <option value="admin">Admin</option>
+                            </select>
+                          )}
+                        </td>
+                        <td className="p-4 text-right">
+                          {u.id === currentUserId ? (
+                            <span className="text-[11px] text-slate-500 italic">
+                              (Current User)
+                            </span>
+                          ) : (
+                            <select
+                              disabled={updatingId === u.id}
+                              value={effectiveStatus}
+                              onChange={(e) =>
+                                handleAccountStatusChange(
+                                  u.id,
+                                  e.target.value as UserAccountStatus
+                                )
+                              }
+                              className="bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                            >
+                              <option value="verified">Verified</option>
+                              <option value="unverified">Unverified</option>
+                              <option value="suspended">Suspended</option>
+                            </select>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

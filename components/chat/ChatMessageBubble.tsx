@@ -144,7 +144,10 @@ export function ChatMessageBubble({
         {/* Sender name + badges (others only) */}
         {!isOwn && (
           <div className="flex items-center gap-1 sm:gap-1.5 px-1 flex-wrap">
-            <span className="text-[11px] font-semibold text-white leading-tight truncate max-w-[120px] sm:max-w-none">
+            <span
+              title={displayName}
+              className="text-[11px] font-semibold text-white leading-tight truncate max-w-[140px] sm:max-w-[200px]"
+            >
               {displayName}
             </span>
             {profile?.role === 'admin' && (

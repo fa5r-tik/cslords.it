@@ -1,87 +1,41 @@
 'use client'
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
-import { GraduationCap, Mail, Lock, ArrowRight } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
+import { Suspense, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { ShieldCheck } from 'lucide-react'
+import { MicrosoftAuthButton } from '@/components/auth/MicrosoftAuthButton'
+import { getAuthErrorMessage, type BilingualAuthMessage } from '@/lib/auth/errors'
+
+function QueryOAuthErrorBanner({ dismissed }: { dismissed: boolean }) {
+  const searchParams = useSearchParams()
+  const queryErrorParam = searchParams.get('error')
+  if (dismissed || !queryErrorParam) return null
+
+  const msg = getAuthErrorMessage(queryErrorParam)
+  if (!msg) return null
+
+  return (
+    <div
+      role="alert"
+      suppressHydrationWarning
+      className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/40 text-red-300 text-xs font-medium text-center space-y-1.5"
+    >
+      <p>{msg.en}</p>
+      <p dir="rtl" className="text-[11px] text-red-200/90 leading-relaxed">
+        {msg.ar}
+      </p>
+    </div>
+  )
+}
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [resetMessage, setResetMessage] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [isResetting, setIsResetting] = useState(false)
-  const router = useRouter()
-  const supabase = createClient()
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setIsLoading(true)
-
-    try {
-      const { data: loginData, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      })
-
-      if (error) {
-        setError(error.message)
-        setIsLoading(false)
-        return
-      }
-
-      if (loginData?.user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('account_status')
-          .eq('id', loginData.user.id)
-          .single()
-
-        if (profile?.account_status === 'suspended') {
-          await supabase.auth.signOut()
-          setIsLoading(false)
-          router.push('/suspended')
-          return
-        }
-      }
-
-      router.push('/home')
-      router.refresh()
-    } catch (err: any) {
-      setError('An unexpected error occurred.')
-      setIsLoading(false)
-    }
-  }
-
-  const handleResetPassword = async () => {
-    if (!email) {
-      setError('Please enter your email address to reset password.')
-      return
-    }
-    setIsResetting(true)
-    setError(null)
-    setResetMessage(null)
-
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/settings`,
-    })
-
-    setIsResetting(false)
-    if (error) {
-      setError(error.message)
-    } else {
-      setResetMessage('Password reset link sent to your email.')
-    }
-  }
+  const [oauthError, setOauthError] = useState<BilingualAuthMessage | null>(null)
+  const [dismissedQueryError, setDismissedQueryError] = useState(false)
 
   return (
     <div suppressHydrationWarning className="lms-card p-8 shadow-[0_0_30px_rgba(46,111,217,0.2)]">
-      <div suppressHydrationWarning className="text-center mb-8">
+      <div suppressHydrationWarning className="text-center mb-7">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/logo.png"
           alt="Cs Lords Logo"
@@ -90,64 +44,47 @@ export default function LoginPage() {
         <h1 className="text-2xl font-extrabold text-white tracking-wide">
           Welcome to <span className="glow-heading">Cs Lords</span>
         </h1>
-        
+        <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed">
+          Ahram Canadian University · Faculty of Computer Science
+        </p>
       </div>
 
-      {error && (
-        <div suppressHydrationWarning className="mb-6 p-3 rounded-lg bg-red-500/10 border border-red-500/40 text-red-400 text-xs font-medium text-center">
-          {error}
+      {oauthError ? (
+        <div
+          role="alert"
+          suppressHydrationWarning
+          className="mb-6 p-3.5 rounded-lg bg-red-500/10 border border-red-500/40 text-red-300 text-xs font-medium text-center space-y-1.5"
+        >
+          <p>{oauthError.en}</p>
+          <p dir="rtl" className="text-[11px] text-red-200/90 leading-relaxed">
+            {oauthError.ar}
+          </p>
         </div>
+      ) : (
+        <Suspense fallback={null}>
+          <QueryOAuthErrorBanner dismissed={dismissedQueryError} />
+        </Suspense>
       )}
 
-      {resetMessage && (
-        <div suppressHydrationWarning className="mb-6 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 text-xs font-medium text-center">
-          {resetMessage}
+      <MicrosoftAuthButton
+        source="login"
+        showDivider={false}
+        onStart={() => {
+          setDismissedQueryError(true)
+        }}
+        onError={(msg) => setOauthError(msg)}
+      />
+
+      <div
+        suppressHydrationWarning
+        className="mt-6 pt-5 border-t border-slate-700/60 space-y-2 text-center"
+      >
+        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--blue-icon)]">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Existing accounts are linked automatically</span>
         </div>
-      )}
-
-      <form suppressHydrationWarning onSubmit={handleLogin} className="space-y-5">
-        <Input
-          label="Email Address"
-          type="email"
-          required
-          placeholder="student@acu.edu.eg"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-
-        <div suppressHydrationWarning>
-          <Input
-            label="Password"
-            type="password"
-            required
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <div suppressHydrationWarning className="flex justify-end mt-1.5">
-            <button
-              suppressHydrationWarning
-              type="button"
-              onClick={handleResetPassword}
-              disabled={isResetting}
-              className="text-[11px] text-[var(--blue-glow)] hover:underline focus:outline-none"
-            >
-              Forgot password?
-            </button>
-          </div>
-        </div>
-
-        <Button type="submit" isLoading={isLoading} className="w-full">
-          Sign In <ArrowRight className="w-4 h-4" />
-        </Button>
-      </form>
-
-      <div suppressHydrationWarning className="mt-6 text-center border-t border-slate-700/60 pt-6">
-        <p suppressHydrationWarning className="text-xs text-[var(--text-secondary)]">
-          Don't have an account?{' '}
-          <Link suppressHydrationWarning href="/register" className="text-[var(--blue-glow)] font-semibold hover:underline">
-            Register here
-          </Link>
+        <p dir="rtl" className="text-[11px] text-[var(--text-secondary)]/85 leading-relaxed">
+          سجّل الدخول أو أنشئ حسابك تلقائياً باستخدام إيميلك الجامعي على Microsoft (@acu.edu.eg)
         </p>
       </div>
     </div>
