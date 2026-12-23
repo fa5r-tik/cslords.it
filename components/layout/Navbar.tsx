@@ -43,8 +43,59 @@ export function Navbar() {
   const supabase = createClient()
 
   useEffect(() => {
+    let active = true
+
+    async function syncMicrosoftAvatarIfDue() {
+      try {
+        const storageKey = 'cslords_ms_sync_ts'
+        const lastSync = Number(window.sessionStorage.getItem(storageKey) || '0')
+        if (Date.now() - lastSync < 15_000) {
+          return
+        }
+        window.sessionStorage.setItem(storageKey, String(Date.now()))
+
+        const res = await fetch('/api/profile/microsoft-sync', {
+          method: 'POST',
+          cache: 'no-store',
+        })
+        if (!res.ok || !active) return
+
+        const payload = (await res.json()) as {
+          synced?: boolean
+          updated?: boolean
+          fullName?: string | null
+          avatarUrl?: string | null
+        }
+
+        if (payload.synced && payload.updated && active) {
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  full_name:
+                    payload.fullName !== undefined ? payload.fullName : prev.full_name,
+                  avatar_url:
+                    payload.avatarUrl !== undefined ? payload.avatarUrl : prev.avatar_url,
+                }
+              : prev
+          )
+          window.dispatchEvent(
+            new CustomEvent('cslords:profile-synced', {
+              detail: {
+                fullName: payload.fullName ?? null,
+                avatarUrl: payload.avatarUrl ?? null,
+              },
+            })
+          )
+        }
+      } catch {
+        // Non-fatal background sync error
+      }
+    }
+
     async function getProfile() {
       const { data: { user } } = await supabase.auth.getUser()
+      if (!active) return
       if (user) {
         setUser({ id: user.id, email: user.email! })
         const { data } = await supabase
@@ -53,15 +104,39 @@ export function Navbar() {
           .eq('id', user.id)
           .single()
 
+        if (!active) return
         if (data) {
           setProfile(data)
         }
+        void syncMicrosoftAvatarIfDue()
       }
     }
-    getProfile()
+
+    void getProfile()
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncMicrosoftAvatarIfDue()
+      }
+    }
+
+    window.addEventListener('focus', handleVisibilityOrFocus)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+
+    return () => {
+      active = false
+      window.removeEventListener('focus', handleVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+    }
   }, [supabase, pathname])
 
   const handleSignOut = async () => {
+    try {
+      window.sessionStorage.removeItem('cslords_ms_sync_ts')
+      await fetch('/api/profile/microsoft-sync', { method: 'DELETE' })
+    } catch {
+      // Non-fatal cleanup error
+    }
     await supabase.auth.signOut()
     router.push('/login')
     router.refresh()

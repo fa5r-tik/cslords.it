@@ -16,7 +16,8 @@ CS Lords uses **Supabase Auth (PKCE flow)** as the unified authentication backbo
   - `lib/auth/redirects.ts` — `sanitizeRedirectPath()` and `resolveSafeOrigin()` prevent open redirects, protocol-relative (`//evil.com`) bypasses, redirect loops, and spoofed `X-Forwarded-Host` headers.
   - `lib/auth/errors.ts` — Maps provider/callback failures to safe, non-sensitive error codes with bilingual (English + Arabic RTL) user messages.
 - **Server-Side Identity Verification, Profile Sync & Reconciliation**:
-  - `lib/auth/microsoft.ts` — `validateMicrosoftIdentity()` verifies the Microsoft Entra Tenant ID (`tid`), OIDC issuer (`iss`), email verification state (`email_verified` / `xms_edov`), rejects B2B guests (`acct = 1`), and rejects consumer domains. `reconcileMicrosoftProfile()` recognizes existing accounts immediately and restricts unclassified ACU accounts. `syncMicrosoftProfileMedia()` fetches the user's Microsoft display name (`/v1.0/me`) and syncs `profiles.full_name` (and any direct external HTTPS OIDC `picture`/`avatar_url` if provided) without uploading image files to Supabase Storage.
+  - `lib/auth/microsoft.ts` — `validateMicrosoftIdentity()` verifies the Microsoft Entra Tenant ID (`tid`), OIDC issuer (`iss`), email verification state (`email_verified` / `xms_edov`), rejects B2B guests (`acct = 1`), and rejects consumer domains. `reconcileMicrosoftProfile()` recognizes existing accounts immediately and restricts unclassified ACU accounts. `syncMicrosoftProfileMedia()` fetches the user's Microsoft display name (`/v1.0/me`) and compact profile photo thumbnail (`/v1.0/me/photos/96x96/$value` with fallback to `/v1.0/me/photo/$value`) as a compact `data:` URL into `profiles.full_name` / `profiles.avatar_url` without uploading files to Supabase Storage, clearing `avatar_url` back to `null` when deleted on Microsoft (`404`).
+  - `lib/auth/graphTokenCookie.ts` & `app/api/profile/microsoft-sync/route.ts` — Seals the short-lived Microsoft Graph `provider_token` into an AES-256-GCM encrypted `HttpOnly` cookie (`cslords_ms_graph_token`, 1-hour expiry) bound to the authenticated user ID, allowing `Navbar.tsx` to periodically refresh changed or removed Microsoft photos in the background.
   - `app/auth/callback/route.ts` — Handles OAuth error callbacks, OTP `token_hash` verification, and PKCE `code` exchange, then validates Microsoft identity and reconciles `public.profiles`.
 - **Route & Action Authorization**:
   - `middleware.ts` — Enforces authentication, `account_status` (`verified`, `unverified`, `suspended`), and `role === 'admin'` on `/admin/**`.
@@ -36,6 +37,9 @@ CS Lords uses **Supabase Auth (PKCE flow)** as the unified authentication backbo
      options: {
        scopes: 'email openid profile User.Read',
        redirectTo: `${window.location.origin}/auth/callback`,
+       queryParams: {
+         prompt: 'select_account',
+       },
      },
    })
    ```
@@ -130,7 +134,7 @@ Configure these variables in `.env.local` (local) and **Vercel Project Settings 
 
 ### Account Linking Behavior
 - **Verified Email Auto-Linking**: Supabase Auth links an `azure` OAuth identity to an existing `auth.users` account only when the email matches and is verified (`email_verified` / `xms_edov`).
-- **Pre-Existing Profiles**: When `reconcileMicrosoftProfile()` matches an existing CS Lords profile (`student`, `teacher`, or `admin`) via Supabase verified-email identity linking, it preserves **all** existing academic & authorization fields (`role`, `account_status`, `student_id`, `level_id`, `academic_year`, `department`, `semester`, `bio`) untouched, while `syncMicrosoftProfileMedia()` syncs the user's Microsoft display name (`full_name`) and any public external OIDC `picture`/`avatar_url` without storing binary photos in Supabase Storage. (Note: Microsoft Entra Graph `/v1.0/me/photo/$value` does not provide a public unauthenticated CDN image URL.)
+- **Pre-Existing Profiles**: When `reconcileMicrosoftProfile()` matches an existing CS Lords profile (`student`, `teacher`, or `admin`) via Supabase verified-email identity linking, it preserves **all** existing academic & authorization fields (`role`, `account_status`, `student_id`, `level_id`, `academic_year`, `department`, `semester`, `bio`) untouched, while `syncMicrosoftProfileMedia()` syncs the user's Microsoft display name (`full_name`) and compact Graph thumbnail (`avatar_url` as a `data:` URL, or `null` when deleted on Microsoft) without uploading files to Supabase Storage. Users cannot manually modify or clear `full_name` or `avatar_url` in `/profile`.
 - **Conflict Rejection**: If an incoming Microsoft account uses a different `auth.users.id` whose `email` or `student_id` already belongs to another `profiles` record, access is rejected with `account_linking_required` — preventing duplicate profiles or silent account overwrites.
 
 ### Role Assignment Rules
@@ -180,7 +184,7 @@ ORDER BY tablename, policyname;
 1. **No forced `'verified'` status for unclassified OAuth users**: Confirm that if `handle_user_verification` triggers when `auth.users.email_confirmed_at` becomes non-null, it does **not** override `account_status = 'unverified'` for non-student/unclassified ACU accounts (the callback route already enforces `'unverified'` server-side for new unclassified accounts, and preserves `'unverified'` on pre-existing unverified accounts when possible, but an `AFTER UPDATE` trigger on `auth.users` during initial OAuth identity linking should also respect `profiles.account_status = 'unverified'` and `'suspended'`).
 2. **No privilege escalation from `raw_user_meta_data`**: Confirm the trigger never reads `raw_user_meta_data->>'role'` to assign `'admin'` or `'teacher'`.
 3. **No failure on non-8-digit emails**: Confirm the trigger handles ACU faculty/staff emails (e.g., `dr.name@acu.edu.eg`) gracefully without throwing a regex/substring exception when extracting `student_id`.
-4. **Update RLS on `profiles` & Name Immutability**: Confirm students cannot `UPDATE` their own `role` or `account_status` columns via PostgREST/Supabase client (`WITH CHECK` / column privilege or trigger guard), and run `migration_lock_profile_name.sql` in Supabase SQL Editor so `authenticated`/`anon` sessions cannot alter `profiles.full_name` directly via PostgREST (complementing the read-only field in `app/(app)/profile/page.tsx` and the whitelist Server Action in `app/(app)/profile/actions.ts`).
+4. **Update RLS on `profiles` & Identity Immutability**: Confirm students cannot `UPDATE` their own `role` or `account_status` columns via PostgREST/Supabase client (`WITH CHECK` / column privilege or trigger guard), and run `migration_lock_profile_name.sql` in Supabase SQL Editor so `authenticated`/`anon` sessions cannot alter `profiles.full_name` or `profiles.avatar_url` directly via PostgREST (complementing the read-only fields in `app/(app)/profile/page.tsx` and the bio-only Server Action in `app/(app)/profile/actions.ts`).
 
 ---
 
@@ -188,10 +192,10 @@ ORDER BY tablename, policyname;
 
 | Symptom / Error Code | Cause | Resolution |
 | --- | --- | --- |
-| `provider_disabled` | Supabase Azure provider is disabled or `AZURE_TENANT_ID` is missing/invalid on Vercel | Enable Azure in Supabase Auth Providers and set `AZURE_TENANT_ID` in Vercel env vars |
+| `provider_disabled` | Supabase Azure provider is disabled or `AZURE_TENANT_ID` is missing/invalid on Vercel | Enable Azure in Supabase Auth Providers, set `AZURE_TENANT_ID` in Vercel env vars (Production & Preview), and redeploy Vercel |
 | `invalid_tenant` / `unauthorized_org` | User signed in from an external tenant, B2B guest account, or consumer domain | Ensure user uses their native `@acu.edu.eg` / ACU Entra organizational account |
 | `unverified_email` | `email_verified` / `xms_edov` was false or `email_confirmed_at` was missing | Add `xms_edov` optional claim in Entra App Manifest and verify domain ownership |
-| `oauth_cancelled` | User closed or cancelled Microsoft consent prompt | Normal cancellation; user can retry or use email/password |
+| `oauth_cancelled` | User closed or cancelled Microsoft consent prompt | Normal cancellation; user can click **Continue with Microsoft** to retry |
 | `session_expired` | PKCE verifier cookie missing/expired across tabs or delayed login | Retry login from `/login` or `/register` in the same browser context |
 | `account_linking_required` | Existing CS Lords profile has same email/student ID under another Auth UUID | Sign in with original credentials or contact support |
 | Redirected to Site URL `/` instead of `/auth/callback` | Callback URL missing from Supabase Redirect URL allowlist | Add `https://cslords.it/auth/callback` and `http://localhost:3000/auth/callback` |

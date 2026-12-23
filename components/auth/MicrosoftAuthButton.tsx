@@ -101,6 +101,9 @@ export function MicrosoftAuthButton({
         options: {
           scopes: 'email openid profile User.Read',
           redirectTo: callbackUrl,
+          queryParams: {
+            prompt: 'select_account',
+          },
         },
       })
 

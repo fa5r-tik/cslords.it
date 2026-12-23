@@ -7,7 +7,6 @@ import { withRateLimit } from '@/lib/rateLimit/serverActionRateLimit'
 
 export interface UpdateOwnProfileInput {
   bio?: string
-  avatarUrl?: string
 }
 
 export interface UpdateOwnProfileResult {
@@ -21,14 +20,12 @@ export interface UpdateOwnProfileResult {
 }
 
 const MAX_BIO_LENGTH = 500
-const MAX_AVATAR_URL_LENGTH = 2000
 
 /**
- * Updates only user-editable presentation fields (`bio` and `avatar_url`)
- * for the currently verified session user.
+ * Updates only the user-editable `bio` field for the currently verified session user.
  *
- * `full_name` is strictly managed by Microsoft Entra synchronization and is
- * never accepted or modified through this action.
+ * `full_name` and `avatar_url` are strictly managed by Microsoft Entra
+ * synchronization and are never accepted or modified through this action.
  */
 export async function updateOwnProfileAction(
   input: UpdateOwnProfileInput
@@ -46,52 +43,11 @@ export async function updateOwnProfileAction(
           }
         }
 
-        const rawAvatarUrl =
-          typeof input?.avatarUrl === 'string' ? input.avatarUrl.trim() : ''
-        let normalizedAvatarUrl: string | null = null
-
-        if (rawAvatarUrl.length > 0) {
-          if (rawAvatarUrl.length > MAX_AVATAR_URL_LENGTH) {
-            return {
-              success: false,
-              error: `Avatar URL must be ${MAX_AVATAR_URL_LENGTH} characters or fewer.`,
-            }
-          }
-
-          let parsedUrl: URL
-          try {
-            parsedUrl = new URL(rawAvatarUrl)
-          } catch {
-            return {
-              success: false,
-              error: 'Avatar URL must be a valid HTTPS link.',
-            }
-          }
-
-          if (parsedUrl.protocol !== 'https:') {
-            return {
-              success: false,
-              error: 'Avatar URL must use HTTPS.',
-            }
-          }
-
-          if (parsedUrl.hostname.toLowerCase() === 'graph.microsoft.com') {
-            return {
-              success: false,
-              error:
-                'Authenticated Microsoft Graph photo links cannot be loaded directly in the browser.',
-            }
-          }
-
-          normalizedAvatarUrl = parsedUrl.toString()
-        }
-
         const supabase = await createClient()
         const { data, error } = await supabase
           .from('profiles')
           .update({
             bio: rawBio,
-            avatar_url: normalizedAvatarUrl,
           })
           .eq('id', userId)
           .select('full_name, bio, avatar_url')

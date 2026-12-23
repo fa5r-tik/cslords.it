@@ -28,16 +28,16 @@ export interface BilingualAuthMessage {
 
 const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, BilingualAuthMessage> = {
   oauth_cancelled: {
-    en: 'Microsoft sign-in was cancelled. You can try again or sign in with your university email and password.',
-    ar: 'تم إلغاء تسجيل الدخول عبر Microsoft. يمكنك المحاولة مرة أخرى أو استخدام البريد الجامعي وكلمة المرور.',
+    en: 'Microsoft sign-in was cancelled. Click "Continue with Microsoft" to try again.',
+    ar: 'تم إلغاء تسجيل الدخول عبر Microsoft. اضغط على زر Microsoft للمحاولة مرة أخرى.',
   },
   oauth_failed: {
     en: 'Microsoft authentication could not be completed. Please try again.',
     ar: 'تعذر إتمام المصادقة عبر Microsoft. يرجى المحاولة مرة أخرى.',
   },
   provider_disabled: {
-    en: 'Microsoft sign-in is currently unavailable. Please use your university email and password or contact support.',
-    ar: 'تسجيل الدخول عبر Microsoft غير متاح حالياً. يرجى استخدام البريد الجامعي وكلمة المرور أو التواصل مع الدعم.',
+    en: 'Microsoft sign-in is currently unavailable due to server provider configuration. Please contact support.',
+    ar: 'تسجيل الدخول عبر Microsoft غير متاح حالياً بسبب إعدادات المزود على الخادم. يرجى التواصل مع الدعم الفني.',
   },
   unauthorized_org: {
     en: 'Access is restricted to authorized Ahram Canadian University (ACU) organizational Microsoft accounts.',

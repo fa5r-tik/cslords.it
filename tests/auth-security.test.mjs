@@ -90,6 +90,16 @@ class MockNextResponse extends Response {
   static next() {
     return new MockNextResponse(null, { status: 200 })
   }
+  static json(body, init = {}) {
+    const headers = new Headers(init.headers)
+    if (!headers.has('content-type')) {
+      headers.set('content-type', 'application/json')
+    }
+    return new MockNextResponse(JSON.stringify(body), {
+      ...init,
+      headers,
+    })
+  }
   static redirect(url, status = 307) {
     const target = typeof url === 'string' ? url : url.toString()
     const res = new MockNextResponse(null, {
@@ -390,8 +400,8 @@ globalThis.__CSLORDS_TEST_MOCKS__ = mockModules
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (url, init) => {
   const target = typeof url === 'string' ? url : url.toString()
-  if (target.startsWith('https://graph.microsoft.com/v1.0/me/photo/$value')) {
-    if (state.graphPhotoResponse) return state.graphPhotoResponse()
+  if (target.startsWith('https://graph.microsoft.com/v1.0/me/photo')) {
+    if (state.graphPhotoResponse) return state.graphPhotoResponse(target)
     return new Response(null, { status: 404 })
   }
   if (target.startsWith('https://graph.microsoft.com/v1.0/me')) {
@@ -411,10 +421,19 @@ const {
   syncMicrosoftProfileMedia,
   getConfiguredAzureTenantId,
 } = await import('@/lib/auth/microsoft')
+const {
+  sealGraphToken,
+  unsealGraphToken,
+  MS_GRAPH_TOKEN_COOKIE_NAME,
+} = await import('@/lib/auth/graphTokenCookie')
 const { requireAdmin } = await import('@/lib/auth/requireAdmin')
 const { requireVerifiedUser } = await import('@/lib/auth/requireVerifiedUser')
 const { updateUserRoleAction, updateUserAccountStatusAction } = await import('@/app/(app)/admin/actions')
 const { updateOwnProfileAction } = await import('@/app/(app)/profile/actions')
+const {
+  POST: microsoftSyncPOST,
+  DELETE: microsoftSyncDELETE,
+} = await import('@/app/api/profile/microsoft-sync/route')
 const { GET: callbackGET } = await import('@/app/auth/callback/route')
 const { middleware } = await import('@/middleware')
 
@@ -879,13 +898,13 @@ test('Callback route handles cancellation, invalid code, malicious next, wrong t
   assert.equal(vGraphUrl.ok, true)
   assert.equal(vGraphUrl.identity.avatarUrl, null)
 
-  // Existing avatar_url is preserved when Microsoft provides no public URL
+  // Clearing photo on Microsoft (404 on both 96x96 & /me/photo/$value) resets avatar_url to null
   resetState()
   const existingWithAvatar = {
     id: 'stu-sync-2',
     email: '42510889.salma@acu.edu.eg',
     full_name: 'Salma',
-    avatar_url: 'https://example.com/custom-avatar.png',
+    avatar_url: 'data:image/jpeg;base64,oldphoto',
     role: 'admin',
     account_status: 'verified',
     student_id: '42510889',
@@ -898,7 +917,7 @@ test('Callback route handles cancellation, invalid code, malicious next, wrong t
   state.profilesById.set('stu-sync-2', existingWithAvatar)
   state.graphMeResponse = () =>
     new Response(JSON.stringify({ displayName: 'Salma Admin' }), { status: 200 })
-  const mediaRes = await syncMicrosoftProfileMedia({
+  let mediaRes = await syncMicrosoftProfileMedia({
     userId: 'stu-sync-2',
     providerToken: 'ms-graph-token',
     fallbackName: 'Salma',
@@ -907,8 +926,48 @@ test('Callback route handles cancellation, invalid code, malicious next, wrong t
   })
   assert.equal(state.storageUploads.length, 0)
   assert.equal(mediaRes.fullName, 'Salma Admin')
-  assert.equal(mediaRes.avatarUrl, 'https://example.com/custom-avatar.png')
+  assert.equal(mediaRes.avatarUrl, null)
+  assert.equal(mediaRes.updated, true)
+  assert.equal(state.profilesById.get('stu-sync-2').avatar_url, null)
   assert.equal(state.profilesById.get('stu-sync-2').role, 'admin')
+
+  // Microsoft Graph 96x96 JPEG thumbnail syncs as compact Data URL without Storage uploads
+  const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xaa, 0xbb])
+  state.graphPhotoResponse = (target) => {
+    if (target.includes('/96x96/')) {
+      return new Response(fakeJpeg, { status: 200, headers: { 'content-type': 'image/jpeg' } })
+    }
+    return new Response(null, { status: 404 })
+  }
+  mediaRes = await syncMicrosoftProfileMedia({
+    userId: 'stu-sync-2',
+    providerToken: 'ms-graph-token',
+    fallbackName: 'Salma',
+    oidcAvatarUrl: null,
+    currentProfile: state.profilesById.get('stu-sync-2'),
+  })
+  assert.equal(state.storageUploads.length, 0)
+  assert.equal(mediaRes.updated, true)
+  assert.equal(
+    mediaRes.avatarUrl,
+    `data:image/jpeg;base64,${Buffer.from(fakeJpeg).toString('base64')}`
+  )
+
+  // Expired Graph token (401) preserves existing avatar_url rather than wiping it
+  state.graphMeResponse = () => new Response(null, { status: 401 })
+  state.graphPhotoResponse = () => new Response(null, { status: 401 })
+  mediaRes = await syncMicrosoftProfileMedia({
+    userId: 'stu-sync-2',
+    providerToken: 'expired-token',
+    fallbackName: 'Salma',
+    oidcAvatarUrl: null,
+    currentProfile: state.profilesById.get('stu-sync-2'),
+  })
+  assert.equal(mediaRes.tokenExpired, true)
+  assert.equal(
+    state.profilesById.get('stu-sync-2').avatar_url,
+    `data:image/jpeg;base64,${Buffer.from(fakeJpeg).toString('base64')}`
+  )
 
   // Scenario 14 & 15: Preserves OTP & PKCE recovery callbacks
   resetState()
@@ -954,6 +1013,7 @@ test('Microsoft-only UI wiring removes email/password forms and preserves Micros
   assert.match(registerSrc, /redirect\(/)
   assert.match(msBtnSrc, /provider:\s*'azure'/)
   assert.match(msBtnSrc, /scopes:\s*'email openid profile User\.Read'/)
+  assert.match(msBtnSrc, /prompt:\s*'select_account'/)
   assert.match(msBtnSrc, /Continue with Microsoft/)
 })
 
@@ -1038,7 +1098,7 @@ test('requireAdmin, requireVerifiedUser, and admin actions enforce verified stat
   assert.equal(state.profilesById.get('pending-doc').role, 'teacher')
 })
 
-test('Users cannot edit their own full_name through UI or profile server action', async () => {
+test('Users cannot edit full_name or avatar_url through UI or profile server action', async () => {
   // Unauthenticated / unverified / suspended sessions are rejected
   resetState()
   let res = await updateOwnProfileAction({ bio: 'Hello' })
@@ -1057,7 +1117,7 @@ test('Users cannot edit their own full_name through UI or profile server action'
   res = await updateOwnProfileAction({ bio: 'Hello' })
   assert.equal(res.success, false)
 
-  // Verified user can update bio and safe HTTPS avatarUrl, but full_name/role stay locked
+  // Verified user can update bio only; injected full_name, avatar_url, and role are ignored
   resetState()
   state.currentAuthUser = { id: 'stu-profile-1' }
   state.profilesById.set('stu-profile-1', {
@@ -1067,13 +1127,13 @@ test('Users cannot edit their own full_name through UI or profile server action'
     role: 'student',
     account_status: 'verified',
     bio: 'Old bio',
-    avatar_url: null,
+    avatar_url: 'data:image/jpeg;base64,originalmsphoto',
   })
 
-  // Even if extra keys (`full_name`, `role`) are injected into payload at runtime, server action ignores them
   const tamperedPayload = {
     bio: 'Updated bio text',
-    avatarUrl: 'https://cdn.example.com/avatar.png',
+    avatarUrl: '',
+    avatar_url: null,
     full_name: 'Spoofed Name',
     role: 'admin',
   }
@@ -1082,29 +1142,103 @@ test('Users cannot edit their own full_name through UI or profile server action'
   assert.equal(state.profilesById.get('stu-profile-1').bio, 'Updated bio text')
   assert.equal(
     state.profilesById.get('stu-profile-1').avatar_url,
-    'https://cdn.example.com/avatar.png'
+    'data:image/jpeg;base64,originalmsphoto'
   )
   assert.equal(state.profilesById.get('stu-profile-1').full_name, 'Abdullah Hussein Ali')
   assert.equal(state.profilesById.get('stu-profile-1').role, 'student')
 
-  // Rejects unsafe javascript: / http: / graph.microsoft.com avatar URLs
-  const badProtoRes = await updateOwnProfileAction({ avatarUrl: 'javascript:alert(1)' })
-  assert.equal(badProtoRes.success, false)
-  const badHttpRes = await updateOwnProfileAction({ avatarUrl: 'http://example.com/pic.png' })
-  assert.equal(badHttpRes.success, false)
-  const badGraphRes = await updateOwnProfileAction({
-    avatarUrl: 'https://graph.microsoft.com/v1.0/me/photo/$value',
-  })
-  assert.equal(badGraphRes.success, false)
+  // Overly long bio (> 500 chars) is rejected
+  const tooLongBioRes = await updateOwnProfileAction({ bio: 'a'.repeat(501) })
+  assert.equal(tooLongBioRes.success, false)
 
-  // Verify UI page locks full_name read-only and routes updates through updateOwnProfileAction
+  // Verify UI page locks both full_name and avatar_url read-only and never calls direct client update
   const profilePageSrc = fs.readFileSync(path.join(ROOT, 'app/(app)/profile/page.tsx'), 'utf8')
   assert.match(profilePageSrc, /updateOwnProfileAction/)
-  assert.doesNotMatch(profilePageSrc, /full_name\s*:/)
+  assert.doesNotMatch(profilePageSrc, /\.from\(\s*['"]profiles['"]\s*\)\s*\.update\s*\(/)
   assert.doesNotMatch(profilePageSrc, /setFullName/)
+  assert.doesNotMatch(profilePageSrc, /setAvatarUrl/)
+  assert.match(profilePageSrc, /Full Name \(Read-only\)/)
+  assert.match(profilePageSrc, /Profile Photo \(Read-only\)/)
 
-  // Verify DB migration locks full_name updates for authenticated/anon roles
+  // Verify DB migration locks both full_name and avatar_url for authenticated/anon roles
   const lockMigrationSql = fs.readFileSync(path.join(ROOT, 'migration_lock_profile_name.sql'), 'utf8')
   assert.match(lockMigrationSql, /NEW\.full_name IS DISTINCT FROM OLD\.full_name/i)
+  assert.match(lockMigrationSql, /NEW\.avatar_url IS DISTINCT FROM OLD\.avatar_url/i)
   assert.match(lockMigrationSql, /BEFORE UPDATE ON public\.profiles/i)
+})
+
+test('Encrypted Graph token cookie & /api/profile/microsoft-sync update and clear photos safely', async () => {
+  resetState()
+  const now = 1_700_000_000_000
+  const sealed = sealGraphToken('secret-ms-token', 'user-a', now)
+  assert.ok(sealed)
+  assert.equal(unsealGraphToken(sealed, 'user-a', now + 1000), 'secret-ms-token')
+  // Rejects wrong user, expired timestamp, or tampered ciphertext
+  assert.equal(unsealGraphToken(sealed, 'user-b', now + 1000), null)
+  assert.equal(unsealGraphToken(sealed, 'user-a', now + 3_700_000), null)
+  assert.equal(unsealGraphToken(`${sealed}tamper`, 'user-a', now + 1000), null)
+
+  // Unauthenticated sync request -> 401
+  let res = await microsoftSyncPOST()
+  assert.equal(res.status, 401)
+
+  // Authenticated request with valid sealed Graph cookie updates changed photo via fallback /me/photo/$value
+  const pngBytes = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x11, 0x22,
+  ])
+  state.currentAuthUser = { id: 'live-user-1' }
+  state.profilesById.set('live-user-1', {
+    id: 'live-user-1',
+    email: '42510555.omar@acu.edu.eg',
+    full_name: 'Omar Old',
+    avatar_url: 'https://old-storage.example/stale.jpg',
+    role: 'student',
+    account_status: 'verified',
+    student_id: '42510555',
+    level_id: 'l1',
+    academic_year: 2,
+    department: 'Computer Science',
+    semester: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  })
+  state.cookies.set(
+    MS_GRAPH_TOKEN_COOKIE_NAME,
+    sealGraphToken('live-graph-token', 'live-user-1')
+  )
+  state.graphMeResponse = () =>
+    new Response(JSON.stringify({ displayName: 'Omar Updated' }), { status: 200 })
+  state.graphPhotoResponse = (target) => {
+    if (target.endsWith('/me/photo/$value')) {
+      return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } })
+    }
+    return new Response(null, { status: 404 })
+  }
+
+  res = await microsoftSyncPOST()
+  assert.equal(res.status, 200)
+  let body = await res.json()
+  assert.equal(body.synced, true)
+  assert.equal(body.updated, true)
+  assert.equal(body.fullName, 'Omar Updated')
+  assert.equal(
+    body.avatarUrl,
+    `data:image/png;base64,${Buffer.from(pngBytes).toString('base64')}`
+  )
+  assert.equal(state.storageUploads.length, 0)
+  assert.equal(state.profilesById.get('live-user-1').avatar_url, body.avatarUrl)
+
+  // When Graph token expires (401), route reports token_expired and clears cookie without losing photo
+  state.graphMeResponse = () => new Response(null, { status: 401 })
+  state.graphPhotoResponse = () => new Response(null, { status: 401 })
+  res = await microsoftSyncPOST()
+  assert.equal(res.status, 200)
+  body = await res.json()
+  assert.equal(body.synced, false)
+  assert.equal(body.reason, 'token_expired')
+  assert.equal(res.cookies.get(MS_GRAPH_TOKEN_COOKIE_NAME)?.maxAge, 0)
+
+  // DELETE clears cookie cleanly
+  const delRes = await microsoftSyncDELETE()
+  assert.equal(delRes.status, 200)
+  assert.equal(delRes.cookies.get(MS_GRAPH_TOKEN_COOKIE_NAME)?.maxAge, 0)
 })
