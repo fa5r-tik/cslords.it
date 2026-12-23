@@ -180,7 +180,7 @@ ORDER BY tablename, policyname;
 1. **No forced `'verified'` status for unclassified OAuth users**: Confirm that if `handle_user_verification` triggers when `auth.users.email_confirmed_at` becomes non-null, it does **not** override `account_status = 'unverified'` for non-student/unclassified ACU accounts (the callback route already enforces `'unverified'` server-side for new unclassified accounts, and preserves `'unverified'` on pre-existing unverified accounts when possible, but an `AFTER UPDATE` trigger on `auth.users` during initial OAuth identity linking should also respect `profiles.account_status = 'unverified'` and `'suspended'`).
 2. **No privilege escalation from `raw_user_meta_data`**: Confirm the trigger never reads `raw_user_meta_data->>'role'` to assign `'admin'` or `'teacher'`.
 3. **No failure on non-8-digit emails**: Confirm the trigger handles ACU faculty/staff emails (e.g., `dr.name@acu.edu.eg`) gracefully without throwing a regex/substring exception when extracting `student_id`.
-4. **Update RLS on `profiles`**: Confirm students cannot `UPDATE` their own `role` or `account_status` columns via PostgREST/Supabase client (`WITH CHECK` / column privilege or trigger guard).
+4. **Update RLS on `profiles` & Name Immutability**: Confirm students cannot `UPDATE` their own `role` or `account_status` columns via PostgREST/Supabase client (`WITH CHECK` / column privilege or trigger guard), and run `migration_lock_profile_name.sql` in Supabase SQL Editor so `authenticated`/`anon` sessions cannot alter `profiles.full_name` directly via PostgREST (complementing the read-only field in `app/(app)/profile/page.tsx` and the whitelist Server Action in `app/(app)/profile/actions.ts`).
 
 ---
 

@@ -269,6 +269,9 @@ const mockModules = {
     NextResponse: MockNextResponse,
     NextRequest: MockNextRequest,
   },
+  'next/cache': {
+    revalidatePath() {},
+  },
   'next/headers': {
     async cookies() {
       return {
@@ -411,6 +414,7 @@ const {
 const { requireAdmin } = await import('@/lib/auth/requireAdmin')
 const { requireVerifiedUser } = await import('@/lib/auth/requireVerifiedUser')
 const { updateUserRoleAction, updateUserAccountStatusAction } = await import('@/app/(app)/admin/actions')
+const { updateOwnProfileAction } = await import('@/app/(app)/profile/actions')
 const { GET: callbackGET } = await import('@/app/auth/callback/route')
 const { middleware } = await import('@/middleware')
 
@@ -1032,4 +1036,75 @@ test('requireAdmin, requireVerifiedUser, and admin actions enforce verified stat
   assert.equal(promoteDoc.success, true)
   assert.equal(state.profilesById.get('pending-doc').account_status, 'verified')
   assert.equal(state.profilesById.get('pending-doc').role, 'teacher')
+})
+
+test('Users cannot edit their own full_name through UI or profile server action', async () => {
+  // Unauthenticated / unverified / suspended sessions are rejected
+  resetState()
+  let res = await updateOwnProfileAction({ bio: 'Hello' })
+  assert.equal(res.success, false)
+
+  state.currentAuthUser = { id: 'prof-unv' }
+  state.profilesById.set('prof-unv', {
+    id: 'prof-unv',
+    email: 'staff@acu.edu.eg',
+    full_name: 'Dr. Authenticated',
+    role: 'student',
+    account_status: 'unverified',
+    bio: null,
+    avatar_url: null,
+  })
+  res = await updateOwnProfileAction({ bio: 'Hello' })
+  assert.equal(res.success, false)
+
+  // Verified user can update bio and safe HTTPS avatarUrl, but full_name/role stay locked
+  resetState()
+  state.currentAuthUser = { id: 'stu-profile-1' }
+  state.profilesById.set('stu-profile-1', {
+    id: 'stu-profile-1',
+    email: '42510777.student@acu.edu.eg',
+    full_name: 'Abdullah Hussein Ali',
+    role: 'student',
+    account_status: 'verified',
+    bio: 'Old bio',
+    avatar_url: null,
+  })
+
+  // Even if extra keys (`full_name`, `role`) are injected into payload at runtime, server action ignores them
+  const tamperedPayload = {
+    bio: 'Updated bio text',
+    avatarUrl: 'https://cdn.example.com/avatar.png',
+    full_name: 'Spoofed Name',
+    role: 'admin',
+  }
+  res = await updateOwnProfileAction(tamperedPayload)
+  assert.equal(res.success, true)
+  assert.equal(state.profilesById.get('stu-profile-1').bio, 'Updated bio text')
+  assert.equal(
+    state.profilesById.get('stu-profile-1').avatar_url,
+    'https://cdn.example.com/avatar.png'
+  )
+  assert.equal(state.profilesById.get('stu-profile-1').full_name, 'Abdullah Hussein Ali')
+  assert.equal(state.profilesById.get('stu-profile-1').role, 'student')
+
+  // Rejects unsafe javascript: / http: / graph.microsoft.com avatar URLs
+  const badProtoRes = await updateOwnProfileAction({ avatarUrl: 'javascript:alert(1)' })
+  assert.equal(badProtoRes.success, false)
+  const badHttpRes = await updateOwnProfileAction({ avatarUrl: 'http://example.com/pic.png' })
+  assert.equal(badHttpRes.success, false)
+  const badGraphRes = await updateOwnProfileAction({
+    avatarUrl: 'https://graph.microsoft.com/v1.0/me/photo/$value',
+  })
+  assert.equal(badGraphRes.success, false)
+
+  // Verify UI page locks full_name read-only and routes updates through updateOwnProfileAction
+  const profilePageSrc = fs.readFileSync(path.join(ROOT, 'app/(app)/profile/page.tsx'), 'utf8')
+  assert.match(profilePageSrc, /updateOwnProfileAction/)
+  assert.doesNotMatch(profilePageSrc, /full_name\s*:/)
+  assert.doesNotMatch(profilePageSrc, /setFullName/)
+
+  // Verify DB migration locks full_name updates for authenticated/anon roles
+  const lockMigrationSql = fs.readFileSync(path.join(ROOT, 'migration_lock_profile_name.sql'), 'utf8')
+  assert.match(lockMigrationSql, /NEW\.full_name IS DISTINCT FROM OLD\.full_name/i)
+  assert.match(lockMigrationSql, /BEFORE UPDATE ON public\.profiles/i)
 })
