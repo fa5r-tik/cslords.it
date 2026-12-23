@@ -189,10 +189,10 @@ ORDER BY tablename, policyname;
 
 | Symptom / Error Code | Cause | Resolution |
 | --- | --- | --- |
-| `provider_disabled` | Supabase Azure provider is disabled or `AZURE_TENANT_ID` is missing/invalid on Vercel | Enable Azure in Supabase Auth Providers and set `AZURE_TENANT_ID` in Vercel env vars |
+| `provider_disabled` | Supabase Azure provider is disabled or `AZURE_TENANT_ID` is missing/invalid on Vercel | Enable Azure in Supabase Auth Providers, set `AZURE_TENANT_ID` in Vercel env vars (Production & Preview), and redeploy Vercel |
 | `invalid_tenant` / `unauthorized_org` | User signed in from an external tenant, B2B guest account, or consumer domain | Ensure user uses their native `@acu.edu.eg` / ACU Entra organizational account |
 | `unverified_email` | `email_verified` / `xms_edov` was false or `email_confirmed_at` was missing | Add `xms_edov` optional claim in Entra App Manifest and verify domain ownership |
-| `oauth_cancelled` | User closed or cancelled Microsoft consent prompt | Normal cancellation; user can retry or use email/password |
+| `oauth_cancelled` | User closed or cancelled Microsoft consent prompt | Normal cancellation; user can click **Continue with Microsoft** to retry |
 | `session_expired` | PKCE verifier cookie missing/expired across tabs or delayed login | Retry login from `/login` or `/register` in the same browser context |
 | `account_linking_required` | Existing CS Lords profile has same email/student ID under another Auth UUID | Sign in with original credentials or contact support |
 | Redirected to Site URL `/` instead of `/auth/callback` | Callback URL missing from Supabase Redirect URL allowlist | Add `https://cslords.it/auth/callback` and `http://localhost:3000/auth/callback` |
