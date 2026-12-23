@@ -356,7 +356,7 @@ export default function CoursesPage() {
                 href="/admin/courses"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--bg-secondary)]/80 border border-[var(--blue-border)]/40 text-slate-200 hover:text-white hover:border-[var(--blue-border)] transition"
               >
-                <SlidersHorizontal className="w-4 h-4 text-[var(--blue-glow)]" /> Full Course & Year Controls
+                <SlidersHorizontal className="w-4 h-4 text-[var(--blue-glow)]" /> Courses & Semesters
               </Link>
             )}
             <Button

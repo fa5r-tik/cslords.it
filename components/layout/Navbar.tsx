@@ -21,7 +21,6 @@ import {
   X,
   ChevronDown,
   Calendar,
-  Clock,
   BookCheck,
   MessageCircle,
 } from 'lucide-react'
@@ -257,19 +256,11 @@ export function Navbar() {
                     </Link>
 
                     <Link
-                      href="/admin/semesters"
-                      onClick={() => setAdminMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-200 hover:text-amber-300 hover:bg-amber-500/10 transition"
-                    >
-                      <Clock className="w-4 h-4 text-amber-400 shrink-0" /> Semesters
-                    </Link>
-
-                    <Link
                       href="/admin/courses"
                       onClick={() => setAdminMenuOpen(false)}
                       className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-200 hover:text-amber-300 hover:bg-amber-500/10 transition"
                     >
-                      <BookOpen className="w-4 h-4 text-amber-400 shrink-0" /> Course Management
+                      <BookOpen className="w-4 h-4 text-amber-400 shrink-0" /> Courses & Semesters
                     </Link>
 
                     <Link
