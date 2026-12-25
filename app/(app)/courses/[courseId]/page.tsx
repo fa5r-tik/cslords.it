@@ -15,7 +15,12 @@ import { Badge } from '@/components/ui/Badge'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { academicYearLabel } from '@/lib/utils/academic'
-import { isMissingMaterialsSchemaError } from '@/lib/courses/links'
+import { assignMaterialsToWeekAction } from '@/app/(app)/admin/materialActions'
+import {
+  MATERIAL_FILE_ICONS,
+  isMissingMaterialsSchemaError,
+  type MaterialFileType,
+} from '@/lib/courses/links'
 import type { UserRole } from '@/types/database.types'
 import {
   BookOpen,
@@ -31,6 +36,10 @@ import {
   FolderOpen,
   ChevronRight,
   Settings,
+  ExternalLink,
+  Download,
+  Link2,
+  Search,
 } from 'lucide-react'
 
 interface CourseDetailData {
@@ -93,6 +102,74 @@ interface CourseAssignment {
   max_score: number
 }
 
+interface CourseWeekFileLink {
+  id: string
+  week_id: string
+  file_id: string
+  component_type: 'lecture' | 'tutorial' | 'lab'
+  order_index: number
+}
+
+function WeekMaterialRow({
+  file,
+  folderName,
+  borderHoverClass = 'hover:border-[var(--blue-border)]/60 border-slate-800',
+}: {
+  file: CourseResourceFile
+  folderName?: string
+  borderHoverClass?: string
+}) {
+  const icon =
+    MATERIAL_FILE_ICONS[file.file_type as MaterialFileType] || MATERIAL_FILE_ICONS.other
+  return (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[var(--bg-primary)]/50 border ${borderHoverClass} transition`}
+    >
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <span className="text-lg shrink-0">{icon}</span>
+        <div className="min-w-0">
+          <p className="text-xs sm:text-sm font-semibold text-white truncate" dir="ltr">
+            {file.name}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+            {folderName && (
+              <span className="text-[10px] text-[var(--blue-glow)] font-medium">
+                {folderName}
+              </span>
+            )}
+            {file.description && (
+              <span className="text-[11px] text-slate-400 truncate max-w-xs">
+                {file.description}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <a
+          href={`/api/go/${file.id}?mode=view`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--blue-glow)]/15 hover:bg-[var(--blue-glow)]/25 border border-[var(--blue-border)]/40 text-xs font-semibold text-white transition"
+        >
+          <ExternalLink className="w-3.5 h-3.5 text-[var(--blue-glow)]" /> View
+        </a>
+        {file.download_url && (
+          <a
+            href={`/api/go/${file.id}?mode=download`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition"
+            title="Download"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </a>
+        )}
+      </div>
+    </div>
+  )
+}
+
 type CourseTab = 'materials' | 'curriculum'
 
 export default function CourseDetailPage() {
@@ -107,6 +184,7 @@ export default function CourseDetailPage() {
   const [materialsSchemaMissing, setMaterialsSchemaMissing] = useState(false)
 
   const [courseWeeks, setCourseWeeks] = useState<CourseWeek[]>([])
+  const [weekFileLinks, setWeekFileLinks] = useState<CourseWeekFileLink[]>([])
   const [lessons, setLessons] = useState<CourseLesson[]>([])
   const [assignments, setAssignments] = useState<CourseAssignment[]>([])
   const [enrolled, setEnrolled] = useState(false)
@@ -119,12 +197,17 @@ export default function CourseDetailPage() {
   // Material Manager Modal (Admin / Instructor)
   const [isMaterialsManagerOpen, setIsMaterialsManagerOpen] = useState(false)
 
-  // Add Lesson Modal State
+  // Add Lesson / Link Material Modal State
   const [isLessonModalOpen, setIsLessonModalOpen] = useState(false)
+  const [lessonModalMode, setLessonModalMode] = useState<'materials' | 'custom'>('materials')
   const [lessonWeekId, setLessonWeekId] = useState('')
   const [lessonComponentType, setLessonComponentType] = useState<'lecture' | 'tutorial' | 'lab'>(
     'lecture'
   )
+  const [selectedLessonFileIds, setSelectedLessonFileIds] = useState<string[]>([])
+  const [lessonMaterialSearch, setLessonMaterialSearch] = useState('')
+  const [lessonMaterialFolder, setLessonMaterialFolder] = useState<string>('all')
+  const [lessonMaterialError, setLessonMaterialError] = useState<string | null>(null)
   const [lessonTitle, setLessonTitle] = useState('')
   const [lessonDescription, setLessonDescription] = useState('')
   const [lessonContent, setLessonContent] = useState('')
@@ -176,7 +259,7 @@ export default function CourseDetailPage() {
       }
     }
 
-    const [courseRes, foldersRes, filesRes, weeksRes, lessonsRes, assignmentsRes] =
+    const [courseRes, foldersRes, filesRes, weeksRes, lessonsRes, assignmentsRes, weekFilesRes] =
       await Promise.all([
         supabase
           .from('courses')
@@ -214,11 +297,17 @@ export default function CourseDetailPage() {
           .select('id, week_id, component_type, title, description, due_date, max_score')
           .eq('course_id', courseId)
           .order('due_date', { ascending: true }),
+        supabase
+          .from('course_week_files')
+          .select('id, week_id, file_id, component_type, order_index')
+          .eq('course_id', courseId)
+          .order('order_index', { ascending: true }),
       ])
 
     const schemaMissing =
       isMissingMaterialsSchemaError(foldersRes.error) ||
       isMissingMaterialsSchemaError(filesRes.error)
+    const weekFilesMissing = isMissingMaterialsSchemaError(weekFilesRes.error)
 
     const folderMap = new Map<string, string>()
     const rawFiles =
@@ -240,6 +329,9 @@ export default function CourseDetailPage() {
       folderMap,
       schemaMissing,
       weeksData: (weeksRes.data as CourseWeek[]) || [],
+      weekFileLinksData: weekFilesMissing
+        ? []
+        : ((weekFilesRes.data as CourseWeekFileLink[]) || []),
       lessonsData: (lessonsRes.data as CourseLesson[]) || [],
       assignmentsData: (assignmentsRes.data as CourseAssignment[]) || [],
     }
@@ -258,6 +350,7 @@ export default function CourseDetailPage() {
     setFolderIdByFileId(res.folderMap)
     setMaterialsSchemaMissing(res.schemaMissing)
     setCourseWeeks(res.weeksData)
+    setWeekFileLinks(res.weekFileLinksData)
     if (res.weeksData.length > 0) {
       setLessonWeekId((prev) => prev || res.weeksData[0].id)
       setAssignmentWeekId((prev) => prev || res.weeksData[0].id)
@@ -281,6 +374,7 @@ export default function CourseDetailPage() {
       setFolderIdByFileId(res.folderMap)
       setMaterialsSchemaMissing(res.schemaMissing)
       setCourseWeeks(res.weeksData)
+      setWeekFileLinks(res.weekFileLinksData)
       if (res.weeksData.length > 0) {
         setLessonWeekId(res.weeksData[0].id)
         setAssignmentWeekId(res.weeksData[0].id)
@@ -298,6 +392,56 @@ export default function CourseDetailPage() {
       active = false
     }
   }, [fetchCourseDetails])
+
+  const openAddLessonModal = () => {
+    setLessonModalMode(files.length > 0 ? 'materials' : 'custom')
+    setSelectedLessonFileIds([])
+    setLessonMaterialSearch('')
+    setLessonMaterialFolder('all')
+    setLessonMaterialError(null)
+    if (!lessonWeekId && courseWeeks.length > 0) {
+      setLessonWeekId(courseWeeks[0].id)
+    }
+    setIsLessonModalOpen(true)
+  }
+
+  const handleLinkMaterialsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!lessonWeekId) {
+      setLessonMaterialError('Please select a target week first.')
+      return
+    }
+    if (selectedLessonFileIds.length === 0) {
+      setLessonMaterialError('Select at least one material file.')
+      return
+    }
+
+    setSubmittingLesson(true)
+    setLessonMaterialError(null)
+    try {
+      const res = await assignMaterialsToWeekAction({
+        course_id: courseId,
+        week_id: lessonWeekId,
+        component_type: lessonComponentType,
+        file_ids: selectedLessonFileIds,
+      })
+      if (res.schemaPending) {
+        setLessonMaterialError(
+          'Please run migration_week_files.sql in Supabase SQL Editor first.'
+        )
+      } else {
+        setIsLessonModalOpen(false)
+        setActiveTab('curriculum')
+        await loadCourseDetails()
+      }
+    } catch (err: unknown) {
+      setLessonMaterialError(
+        err instanceof Error ? err.message : 'Failed to link materials to week.'
+      )
+    } finally {
+      setSubmittingLesson(false)
+    }
+  }
 
   const handleCreateLesson = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -552,10 +696,10 @@ export default function CourseDetailPage() {
                 </Button>
                 <Button
                   variant="secondary"
-                  onClick={() => setIsLessonModalOpen(true)}
+                  onClick={openAddLessonModal}
                   className="w-full text-xs"
                 >
-                  <PlusCircle className="w-3.5 h-3.5 text-[var(--blue-glow)]" /> Add Lesson
+                  <PlusCircle className="w-3.5 h-3.5 text-[var(--blue-glow)]" /> Add Lesson / Material
                 </Button>
                 <Button
                   variant="secondary"
@@ -688,6 +832,28 @@ export default function CourseDetailPage() {
               {courseWeeks.map((week) => {
                 const weekLessons = groupedLessons[week.id] || []
                 const weekAssignments = groupedAssignments[week.id] || []
+                const weekMaterials = weekFileLinks
+                  .filter((wf) => wf.week_id === week.id)
+                  .map((wf) => ({
+                    link: wf,
+                    file: files.find((f) => f.id === wf.file_id) || null,
+                  }))
+                  .filter(
+                    (
+                      entry
+                    ): entry is { link: CourseWeekFileLink; file: CourseResourceFile } =>
+                      Boolean(entry.file)
+                  )
+
+                const lectureMaterials = weekMaterials.filter(
+                  (m) => m.link.component_type === 'lecture'
+                )
+                const tutorialMaterials = weekMaterials.filter(
+                  (m) => m.link.component_type === 'tutorial'
+                )
+                const labMaterials = weekMaterials.filter(
+                  (m) => m.link.component_type === 'lab'
+                )
 
                 const lectureLessons = weekLessons.filter(
                   (l) => !l.component_type || l.component_type === 'lecture'
@@ -702,6 +868,11 @@ export default function CourseDetailPage() {
                   (a) => a.component_type === 'tutorial'
                 )
                 const labAssignments = weekAssignments.filter((a) => a.component_type === 'lab')
+
+                const getFolderName = (fileId: string) => {
+                  const fId = folderIdByFileId.get(fileId)
+                  return fId ? folders.find((f) => f.id === fId)?.name : undefined
+                }
 
                 return (
                   <div
@@ -732,11 +903,22 @@ export default function CourseDetailPage() {
                     <div className="space-y-4">
                       <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
                         <BookOpen className="w-4 h-4 text-[var(--blue-glow)]" /> 📖 Lectures &amp;
-                        Main Lessons ({lectureLessons.length})
+                        Main Materials ({lectureMaterials.length + lectureLessons.length})
                       </h4>
-                      {lectureLessons.length === 0 ? (
+                      {lectureMaterials.length > 0 && (
+                        <div className="space-y-2">
+                          {lectureMaterials.map(({ link, file }) => (
+                            <WeekMaterialRow
+                              key={link.id}
+                              file={file}
+                              folderName={getFolderName(file.id)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {lectureLessons.length === 0 && lectureMaterials.length === 0 ? (
                         <p className="text-xs text-slate-500 italic pl-2">
-                          No lecture lessons assigned to this week.
+                          No lecture content assigned to this week.
                         </p>
                       ) : (
                         <div className="space-y-2.5">
@@ -798,15 +980,30 @@ export default function CourseDetailPage() {
                       )}
                     </div>
 
-                    {course.has_tutorial && (
+                    {(course.has_tutorial ||
+                      tutorialMaterials.length > 0 ||
+                      tutorialLessons.length > 0 ||
+                      tutorialAssignments.length > 0) && (
                       <div className="space-y-4 border-t border-amber-500/30 pt-5 bg-amber-500/5 p-4 rounded-xl">
                         <h4 className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
                           <GraduationCap className="w-4 h-4 text-amber-400" /> 🎓 Tutorial
                           Component
                         </h4>
-                        {tutorialLessons.length === 0 ? (
+                        {tutorialMaterials.length > 0 && (
+                          <div className="space-y-2">
+                            {tutorialMaterials.map(({ link, file }) => (
+                              <WeekMaterialRow
+                                key={link.id}
+                                file={file}
+                                folderName={getFolderName(file.id)}
+                                borderHoverClass="border-amber-500/20 hover:border-amber-500/50"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {tutorialLessons.length === 0 && tutorialMaterials.length === 0 ? (
                           <p className="text-xs text-slate-500 italic pl-2">
-                            No tutorial lessons assigned to this week.
+                            No tutorial content assigned to this week.
                           </p>
                         ) : (
                           <div className="space-y-2.5">
@@ -874,14 +1071,29 @@ export default function CourseDetailPage() {
                       </div>
                     )}
 
-                    {course.has_lab && (
+                    {(course.has_lab ||
+                      labMaterials.length > 0 ||
+                      labLessons.length > 0 ||
+                      labAssignments.length > 0) && (
                       <div className="space-y-4 border-t border-cyan-500/30 pt-5 bg-cyan-500/5 p-4 rounded-xl">
                         <h4 className="text-xs font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
                           <Laptop className="w-4 h-4 text-cyan-400" /> 💻 Lab Component
                         </h4>
-                        {labLessons.length === 0 ? (
+                        {labMaterials.length > 0 && (
+                          <div className="space-y-2">
+                            {labMaterials.map(({ link, file }) => (
+                              <WeekMaterialRow
+                                key={link.id}
+                                file={file}
+                                folderName={getFolderName(file.id)}
+                                borderHoverClass="border-cyan-500/20 hover:border-cyan-500/50"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {labLessons.length === 0 && labMaterials.length === 0 ? (
                           <p className="text-xs text-slate-500 italic pl-2">
-                            No lab lessons assigned to this week.
+                            No lab content assigned to this week.
                           </p>
                         ) : (
                           <div className="space-y-2.5">
@@ -1046,23 +1258,291 @@ export default function CourseDetailPage() {
         <CourseContentManager courseId={course.id} />
       </Modal>
 
-      {/* Modal to Add Lesson */}
+      {/* Modal to Add Content / Lesson to Week */}
       <Modal
         isOpen={isLessonModalOpen}
         onClose={() => setIsLessonModalOpen(false)}
-        title="Add New Lesson"
+        title="Add Content to Week"
+        maxWidth="max-w-2xl"
         footer={
           <>
             <Button variant="secondary" type="button" onClick={() => setIsLessonModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="course-lesson-form" isLoading={submittingLesson}>
-              Save Lesson
-            </Button>
+            {lessonModalMode === 'materials' ? (
+              <Button
+                type="submit"
+                form="course-link-material-form"
+                isLoading={submittingLesson}
+                disabled={selectedLessonFileIds.length === 0 || !lessonWeekId}
+              >
+                Link Selected ({selectedLessonFileIds.length})
+              </Button>
+            ) : (
+              <Button type="submit" form="course-lesson-form" isLoading={submittingLesson}>
+                Save Lesson
+              </Button>
+            )}
           </>
         }
       >
-        <form id="course-lesson-form" onSubmit={handleCreateLesson} className="space-y-4">
+        <div className="space-y-4">
+          {/* Mode Switcher: Link from Folders & Materials vs Custom Lesson */}
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--bg-primary)]/70 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setLessonModalMode('materials')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                lessonModalMode === 'materials'
+                  ? 'bg-[var(--blue-glow)]/20 text-white border border-[var(--blue-border)]/50'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5 text-[var(--blue-glow)]" /> From Folders &amp; Materials
+            </button>
+            <button
+              type="button"
+              onClick={() => setLessonModalMode('custom')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                lessonModalMode === 'custom'
+                  ? 'bg-[var(--blue-glow)]/20 text-white border border-[var(--blue-border)]/50'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-[var(--blue-glow)]" /> Custom Lesson
+            </button>
+          </div>
+
+          {lessonModalMode === 'materials' ? (
+            <form
+              id="course-link-material-form"
+              onSubmit={handleLinkMaterialsSubmit}
+              className="space-y-4"
+            >
+              {lessonMaterialError && (
+                <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/40 text-red-300 text-xs">
+                  {lessonMaterialError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
+                  Assign to Week
+                </label>
+                {courseWeeks.length === 0 ? (
+                  <p className="text-xs text-amber-300 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
+                    No weeks created yet. Open &ldquo;Manage Folders &amp; Files&rdquo; &rarr; Weeks &amp; Assignments to create Week 1 first.
+                  </p>
+                ) : (
+                  <select
+                    value={lessonWeekId}
+                    onChange={(e) => setLessonWeekId(e.target.value)}
+                    className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
+                  >
+                    {courseWeeks.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  Component Type
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="flex items-center justify-center gap-1.5 p-2 rounded-lg border border-slate-700 bg-slate-900 text-xs font-medium text-white cursor-pointer hover:border-[var(--blue-glow)]">
+                    <input
+                      type="radio"
+                      name="linkLessonType"
+                      value="lecture"
+                      checked={lessonComponentType === 'lecture'}
+                      onChange={() => setLessonComponentType('lecture')}
+                      className="accent-[var(--blue-glow)]"
+                    />
+                    Lecture 📖
+                  </label>
+                  <label
+                    className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-xs font-medium ${
+                      course?.has_tutorial
+                        ? 'border-slate-700 bg-slate-900 text-white cursor-pointer hover:border-amber-500/50'
+                        : 'border-slate-800 bg-slate-950 text-slate-600 cursor-not-allowed opacity-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="linkLessonType"
+                      value="tutorial"
+                      disabled={!course?.has_tutorial}
+                      checked={lessonComponentType === 'tutorial'}
+                      onChange={() => setLessonComponentType('tutorial')}
+                      className="accent-amber-400"
+                    />
+                    Tutorial 🎓
+                  </label>
+                  <label
+                    className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-xs font-medium ${
+                      course?.has_lab
+                        ? 'border-slate-700 bg-slate-900 text-white cursor-pointer hover:border-cyan-500/50'
+                        : 'border-slate-800 bg-slate-950 text-slate-600 cursor-not-allowed opacity-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="linkLessonType"
+                      value="lab"
+                      disabled={!course?.has_lab}
+                      checked={lessonComponentType === 'lab'}
+                      onChange={() => setLessonComponentType('lab')}
+                      className="accent-cyan-400"
+                    />
+                    Lab 💻
+                  </label>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={lessonMaterialSearch}
+                  onChange={(e) => setLessonMaterialSearch(e.target.value)}
+                  placeholder="Search files in Folders & Materials..."
+                  className="w-full bg-[var(--bg-primary)]/60 border border-[var(--blue-border)]/40 rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[var(--blue-border)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLessonMaterialFolder('all')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    lessonMaterialFolder === 'all'
+                      ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/20 text-white'
+                      : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  All Folders ({files.length})
+                </button>
+                {folders.map((folder) => {
+                  const count = fileCountsByFolder.get(folder.id) || 0
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      onClick={() => setLessonMaterialFolder(folder.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                        lessonMaterialFolder === folder.id
+                          ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/20 text-white'
+                          : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {folder.name} ({count})
+                    </button>
+                  )
+                })}
+              </div>
+
+              {(() => {
+                const q = lessonMaterialSearch.trim().toLowerCase()
+                const candidateFiles = files.filter((f) => {
+                  const fFolderId = folderIdByFileId.get(f.id)
+                  if (lessonMaterialFolder !== 'all' && fFolderId !== lessonMaterialFolder) {
+                    return false
+                  }
+                  if (!q) return true
+                  return (
+                    f.name.toLowerCase().includes(q) ||
+                    (f.description || '').toLowerCase().includes(q)
+                  )
+                })
+
+                if (candidateFiles.length === 0) {
+                  return (
+                    <div className="p-5 text-center text-xs text-slate-400 border border-slate-800 rounded-xl bg-slate-900/40">
+                      No matching files in Folders &amp; Materials. Add files via &ldquo;Manage Folders &amp; Files&rdquo; first.
+                    </div>
+                  )
+                }
+
+                return (
+                  <div className="space-y-2">
+                    {candidateFiles.map((file) => {
+                      const alreadyLinked =
+                        Boolean(lessonWeekId) &&
+                        weekFileLinks.some(
+                          (wf) => wf.week_id === lessonWeekId && wf.file_id === file.id
+                        )
+                      const otherWeekNames = weekFileLinks
+                        .filter((wf) => wf.file_id === file.id && wf.week_id !== lessonWeekId)
+                        .map((wf) => courseWeeks.find((w) => w.id === wf.week_id)?.title)
+                        .filter(Boolean)
+                      const checked = selectedLessonFileIds.includes(file.id)
+                      const fId = folderIdByFileId.get(file.id)
+                      const fName = fId ? folders.find((fl) => fl.id === fId)?.name : undefined
+
+                      return (
+                        <label
+                          key={file.id}
+                          className={`flex items-start gap-3 p-2.5 rounded-xl border text-xs transition ${
+                            alreadyLinked
+                              ? 'border-emerald-500/30 bg-emerald-500/5 opacity-75 cursor-not-allowed'
+                              : checked
+                              ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/15 cursor-pointer'
+                              : 'border-slate-800 bg-slate-900/50 hover:border-slate-700 cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={alreadyLinked}
+                            checked={alreadyLinked || checked}
+                            onChange={(e) => {
+                              if (alreadyLinked) return
+                              setSelectedLessonFileIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, file.id]
+                                  : prev.filter((id) => id !== file.id)
+                              )
+                            }}
+                            className="mt-0.5 accent-[var(--blue-glow)]"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>
+                                {MATERIAL_FILE_ICONS[file.file_type as MaterialFileType] ||
+                                  MATERIAL_FILE_ICONS.other}
+                              </span>
+                              <span className="font-semibold text-white truncate" dir="ltr">
+                                {file.name}
+                              </span>
+                              {fName && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                                  {fName}
+                                </span>
+                              )}
+                              {alreadyLinked && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                  Already linked
+                                </span>
+                              )}
+                            </div>
+                            {otherWeekNames.length > 0 && (
+                              <p className="text-[10px] text-slate-400">
+                                Also linked to: {otherWeekNames.join(', ')}
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                )
+              })()}
+            </form>
+          ) : (
+            <form id="course-lesson-form" onSubmit={handleCreateLesson} className="space-y-4">
           {courseWeeks.length > 0 && (
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
@@ -1167,7 +1647,9 @@ export default function CourseDetailPage() {
             value={lessonVideoUrl}
             onChange={(e) => setLessonVideoUrl(e.target.value)}
           />
-        </form>
+            </form>
+          )}
+        </div>
       </Modal>
 
       {/* Modal to Add Assignment */}

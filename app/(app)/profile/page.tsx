@@ -176,7 +176,7 @@ export default function ProfilePage() {
             <div>
               <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
                 <Lock className="w-3.5 h-3.5 text-slate-400" />
-                Full Name (Read-only)
+                Full Name
               </label>
               <input
                 disabled
@@ -193,7 +193,7 @@ export default function ProfilePage() {
 
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
-                Email Address (Read-only)
+                Email Address
               </label>
               <input
                 disabled
@@ -220,7 +220,7 @@ export default function ProfilePage() {
             <div>
               <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
                 <Lock className="w-3.5 h-3.5 text-slate-400" />
-                Profile Photo (Read-only)
+                Profile Photo
               </label>
               <input
                 disabled

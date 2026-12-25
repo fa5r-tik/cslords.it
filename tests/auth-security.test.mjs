@@ -26,6 +26,8 @@ const state = {
   storageUploadError: null,
   graphMeResponse: null,
   graphPhotoResponse: null,
+  smtpCalls: [],
+  smtpError: null,
   exchangeResult: null,
   verifyOtpResult: null,
   claimsResult: { data: { claims: { amr: [{ method: 'oauth', timestamp: 1700000000 }] } }, error: null },
@@ -45,6 +47,8 @@ function resetState() {
   state.storageUploadError = null
   state.graphMeResponse = null
   state.graphPhotoResponse = null
+  state.smtpCalls = []
+  state.smtpError = null
   state.exchangeResult = null
   state.verifyOtpResult = null
   state.claimsResult = { data: { claims: { amr: [{ method: 'oauth', timestamp: 1700000000 }] } }, error: null }
@@ -54,6 +58,12 @@ function resetState() {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key'
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key'
   process.env.AZURE_TENANT_ID = 'f2b34026-ae5e-4b9c-be0c-4c268dce6de9'
+  delete process.env.SMTP_HOST
+  delete process.env.SMTP_PORT
+  delete process.env.SMTP_USER
+  delete process.env.SMTP_PASS
+  delete process.env.SMTP_FROM
+  delete process.env.SMTP_SECURE
   process.env.NODE_ENV = 'test'
 }
 
@@ -328,6 +338,23 @@ const mockModules = {
       return 'mock-audit-id'
     },
   },
+  nodemailer: {
+    createTransport(transportOptions) {
+      return {
+        async sendMail(mailOptions) {
+          const errMsg =
+            typeof state.smtpError === 'function'
+              ? state.smtpError(mailOptions)
+              : state.smtpError
+          if (errMsg) {
+            throw new Error(errMsg)
+          }
+          state.smtpCalls.push({ transportOptions, mailOptions })
+          return { messageId: `mock-msg-${state.smtpCalls.length}` }
+        },
+      }
+    },
+  },
 }
 
 const tsResolveMap = new Map()
@@ -403,7 +430,10 @@ globalThis.__CSLORDS_TEST_MOCKS__ = mockModules
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (url, init) => {
   const target = typeof url === 'string' ? url : url.toString()
-  if (target.startsWith('https://graph.microsoft.com/v1.0/me/photo')) {
+  if (
+    target.startsWith('https://graph.microsoft.com/v1.0/me/photo') ||
+    target.startsWith('https://graph.microsoft.com/beta/me/photo')
+  ) {
     if (state.graphPhotoResponse) return state.graphPhotoResponse(target)
     return new Response(null, { status: 404 })
   }
@@ -1160,14 +1190,17 @@ test('Users cannot edit full_name or avatar_url through UI or profile server act
   assert.doesNotMatch(profilePageSrc, /\.from\(\s*['"]profiles['"]\s*\)\s*\.update\s*\(/)
   assert.doesNotMatch(profilePageSrc, /setFullName/)
   assert.doesNotMatch(profilePageSrc, /setAvatarUrl/)
-  assert.match(profilePageSrc, /Full Name \(Read-only\)/)
-  assert.match(profilePageSrc, /Profile Photo \(Read-only\)/)
+  assert.match(profilePageSrc, /Full Name/)
+  assert.match(profilePageSrc, /Profile Photo/)
+  assert.doesNotMatch(profilePageSrc, /\(Read-only\)/)
 
-  // Verify DB migration locks both full_name and avatar_url for authenticated/anon roles
+  // Verify DB migration locks both full_name and avatar_url for authenticated/anon roles cleanly
   const lockMigrationSql = fs.readFileSync(path.join(ROOT, 'migration_lock_profile_name.sql'), 'utf8')
   assert.match(lockMigrationSql, /NEW\.full_name IS DISTINCT FROM OLD\.full_name/i)
   assert.match(lockMigrationSql, /NEW\.avatar_url IS DISTINCT FROM OLD\.avatar_url/i)
   assert.match(lockMigrationSql, /BEFORE UPDATE ON public\.profiles/i)
+  assert.doesNotMatch(lockMigrationSql, /pg_catalog\.current_user/i)
+  assert.match(lockMigrationSql, /\bIF\s+current_user\s+IN\s*\(/i)
 })
 
 test('Encrypted Graph token cookie & /api/profile/microsoft-sync update and clear photos safely', async () => {
@@ -1244,4 +1277,250 @@ test('Encrypted Graph token cookie & /api/profile/microsoft-sync update and clea
   const delRes = await microsoftSyncDELETE()
   assert.equal(delRes.status, 200)
   assert.equal(delRes.cookies.get(MS_GRAPH_TOKEN_COOKIE_NAME)?.maxAge, 0)
+
+  // Teams/Entra /beta photo fallback succeeds when v1.0 Exchange returns ErrorNonExistentMailbox (404)
+  resetState()
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])
+  state.currentAuthUser = { id: 'teams-user-1' }
+  state.profilesById.set('teams-user-1', {
+    id: 'teams-user-1',
+    email: '42510888.teams@acu.edu.eg',
+    full_name: 'Old Name',
+    avatar_url: null,
+    role: 'student',
+    account_status: 'verified',
+    student_id: '42510888',
+    level_id: 'l1',
+    academic_year: 1,
+    department: 'Computer Science',
+    semester: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  })
+  state.cookies.set(
+    MS_GRAPH_TOKEN_COOKIE_NAME,
+    sealGraphToken('teams-graph-token', 'teams-user-1')
+  )
+  state.graphMeResponse = () =>
+    new Response(
+      JSON.stringify({ displayName: '', givenName: 'Sara', surname: 'Mohamed' }),
+      { status: 200 }
+    )
+  state.graphPhotoResponse = (target) => {
+    if (target.startsWith('https://graph.microsoft.com/v1.0/')) {
+      return new Response(JSON.stringify({ error: { code: 'ErrorNonExistentMailbox' } }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (target === 'https://graph.microsoft.com/beta/me/photos/96x96/$value') {
+      return new Response(jpegBytes, { status: 200, headers: { 'content-type': 'image/jpeg' } })
+    }
+    return new Response(null, { status: 404 })
+  }
+
+  res = await microsoftSyncPOST()
+  assert.equal(res.status, 200)
+  body = await res.json()
+  assert.equal(body.synced, true)
+  assert.equal(body.updated, true)
+  assert.equal(body.fullName, 'Sara Mohamed')
+  assert.equal(
+    body.avatarUrl,
+    `data:image/jpeg;base64,${Buffer.from(jpegBytes).toString('base64')}`
+  )
+
+  // Outlook (v1.0) fallback succeeds when Teams/Entra (beta) returns 404
+  state.graphPhotoResponse = (target) => {
+    if (target.startsWith('https://graph.microsoft.com/beta/')) {
+      return new Response(JSON.stringify({ error: { code: 'ImageNotFound' } }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (target === 'https://graph.microsoft.com/v1.0/me/photos/96x96/$value') {
+      return new Response(jpegBytes, { status: 200, headers: { 'content-type': 'image/jpeg' } })
+    }
+    return new Response(null, { status: 404 })
+  }
+  res = await microsoftSyncPOST()
+  assert.equal(res.status, 200)
+  body = await res.json()
+  assert.equal(body.synced, true)
+  assert.equal(body.avatarUrl, `data:image/jpeg;base64,${Buffer.from(jpegBytes).toString('base64')}`)
+
+  // Authoritative 404 across BOTH beta and v1.0 removes stale avatar_url cleanly
+  state.graphPhotoResponse = () =>
+    new Response(JSON.stringify({ error: { code: 'ImageNotFound' } }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    })
+  res = await microsoftSyncPOST()
+  assert.equal(res.status, 200)
+  body = await res.json()
+  assert.equal(body.synced, true)
+  assert.equal(body.updated, true)
+  assert.equal(body.avatarUrl, null)
+  assert.equal(state.profilesById.get('teams-user-1').avatar_url, null)
+})
+
+// ---------------------------------------------------------------------------
+// 10. New Registration Welcome Email Tests (Hostinger SMTP via Nodemailer)
+// ---------------------------------------------------------------------------
+const { buildWelcomeRegistrationEmailContent, sendWelcomeRegistrationEmail } = await import(
+  '@/lib/email/welcome'
+)
+
+test('Welcome registration email sends once on new Microsoft registration via Hostinger SMTP and skips returning logins', async () => {
+  // 1. Content builder escapes HTML & distinguishes verified vs pending verification
+  const xssContent = buildWelcomeRegistrationEmailContent({
+    toEmail: '42510111.ali@acu.edu.eg',
+    fullName: 'Ali <script>alert(1)</script>',
+    accountStatus: 'verified',
+    studentId: '42510111',
+    academicYear: 2,
+    department: 'Computer Science',
+    semester: 1,
+    siteUrl: 'https://cslords.it',
+  })
+  assert.match(xssContent.subject, /Registered Successfully/)
+  assert.doesNotMatch(xssContent.html, /<script>/)
+  assert.match(xssContent.html, /&lt;script&gt;/)
+  assert.match(xssContent.html, /Second Year/)
+  assert.match(xssContent.html, /https:\/\/cslords\.it\/home/)
+
+  // 2. Callback sends welcome email for brand-new verified student via default Hostinger SMTP (port 465 SSL)
+  resetState()
+  process.env.SMTP_USER = 'noreply@cslords.it'
+  process.env.SMTP_PASS = 'mock-smtp-pass'
+  state.academicRules.set('42510', {
+    id: 'r1',
+    prefix: '42510',
+    level_id: 'l1',
+    academic_year: 2,
+    semester: 1,
+    department: 'Computer Science',
+    is_enabled: true,
+  })
+  const createdMs = Date.now()
+  const newStudent = makeAzureUser({
+    id: 'welcome-stu-1',
+    email: '42510999.nadia@acu.edu.eg',
+    createdAt: new Date(createdMs).toISOString(),
+  })
+  newStudent.last_sign_in_at = new Date(createdMs + 300).toISOString()
+  newStudent.identities[0].identity_data.full_name = 'Nadia Hassan'
+  state.authUsersById.set('welcome-stu-1', newStudent)
+  state.exchangeResult = { data: { user: newStudent, session: { user: newStudent } }, error: null }
+  let res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?code=ok'))
+  assert.equal(res.headers.get('location'), 'https://cslords.it/home')
+  assert.equal(state.smtpCalls.length, 1)
+  assert.equal(state.smtpCalls[0].transportOptions.host, 'smtp.hostinger.com')
+  assert.equal(state.smtpCalls[0].transportOptions.port, 465)
+  assert.equal(state.smtpCalls[0].transportOptions.secure, true)
+  assert.equal(state.smtpCalls[0].transportOptions.auth.user, 'noreply@cslords.it')
+  assert.equal(state.smtpCalls[0].mailOptions.to, '42510999.nadia@acu.edu.eg')
+  assert.equal(state.smtpCalls[0].mailOptions.from, '"Cs Lords" <noreply@cslords.it>')
+  assert.match(state.smtpCalls[0].mailOptions.subject, /Welcome to CS Lords/)
+
+  // Rapid second sign-in (> 10s after created_at, even within 60s) must NOT duplicate welcome email
+  newStudent.last_sign_in_at = new Date(createdMs + 25_000).toISOString()
+  res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?code=ok'))
+  assert.equal(res.headers.get('location'), 'https://cslords.it/home')
+  assert.equal(state.smtpCalls.length, 1)
+
+  // 3. Callback sends pending-verification confirmation for brand-new unclassified ACU user (with display-name-only SMTP_FROM & STARTTLS 587)
+  resetState()
+  process.env.SMTP_HOST = 'smtp.hostinger.com'
+  process.env.SMTP_PORT = '587'
+  process.env.SMTP_USER = 'noreply@cslords.it'
+  process.env.SMTP_PASS = 'mock-smtp-pass'
+  process.env.SMTP_FROM = 'Cs Lords Mail'
+  const newStaff = makeAzureUser({
+    id: 'welcome-staff-1',
+    email: 'dr.mona@acu.edu.eg',
+  })
+  state.authUsersById.set('welcome-staff-1', newStaff)
+  state.exchangeResult = { data: { user: newStaff, session: { user: newStaff } }, error: null }
+  res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?code=ok'))
+  assert.equal(res.headers.get('location'), 'https://cslords.it/pending-verification')
+  assert.equal(state.smtpCalls.length, 1)
+  assert.equal(state.smtpCalls[0].transportOptions.port, 587)
+  assert.equal(state.smtpCalls[0].transportOptions.secure, false)
+  assert.equal(state.smtpCalls[0].mailOptions.from, '"Cs Lords Mail" <noreply@cslords.it>')
+  assert.match(state.smtpCalls[0].mailOptions.subject, /Pending Verification/)
+  assert.match(state.smtpCalls[0].mailOptions.html, /\/pending-verification/)
+
+  // 4. Returning pre-existing user does NOT receive another registration welcome email
+  resetState()
+  process.env.SMTP_USER = 'noreply@cslords.it'
+  process.env.SMTP_PASS = 'mock-smtp-pass'
+  state.profilesById.set('returning-stu', {
+    id: 'returning-stu',
+    email: '42510777.kariem@acu.edu.eg',
+    full_name: 'Kariem',
+    avatar_url: null,
+    role: 'student',
+    account_status: 'verified',
+    student_id: '42510777',
+    level_id: 'l1',
+    academic_year: 2,
+    department: 'Computer Science',
+    semester: 1,
+    created_at: '2026-01-01T00:00:00Z',
+  })
+  const returningUser = makeAzureUser({
+    id: 'returning-stu',
+    email: '42510777.kariem@acu.edu.eg',
+    createdAt: '2026-01-01T00:00:00Z',
+  })
+  state.authUsersById.set('returning-stu', returningUser)
+  state.exchangeResult = {
+    data: { user: returningUser, session: { user: returningUser } },
+    error: null,
+  }
+  res = await callbackGET(new MockNextRequest('https://cslords.it/auth/callback?code=ok'))
+  assert.equal(res.headers.get('location'), 'https://cslords.it/home')
+  assert.equal(state.smtpCalls.length, 0)
+
+  // 5. Fallback from noreply@cslords.it to authenticated SMTP_USER on Hostinger 553 Sender rejected
+  resetState()
+  process.env.SMTP_USER = 'support@cslords.it'
+  process.env.SMTP_PASS = 'mock-smtp-pass'
+  process.env.SMTP_FROM = 'Cs Lords <noreply@cslords.it>'
+  state.smtpError = (mailOptions) =>
+    String(mailOptions.from).includes('noreply@cslords.it')
+      ? '553 5.7.1 <noreply@cslords.it>: Sender address rejected: not owned by user support@cslords.it'
+      : null
+  const fallbackRes = await sendWelcomeRegistrationEmail({
+    userId: 'fallback-553-user',
+    toEmail: '42510666.tarek@acu.edu.eg',
+    fullName: 'Tarek',
+    accountStatus: 'verified',
+  })
+  assert.equal(fallbackRes.sent, true)
+  assert.equal(state.smtpCalls.length, 1)
+  assert.equal(state.smtpCalls[0].mailOptions.from, '"Cs Lords" <support@cslords.it>')
+
+  // 6. SMTP error or missing credentials never block login / throw
+  resetState()
+  process.env.SMTP_USER = 'noreply@cslords.it'
+  process.env.SMTP_PASS = 'mock-smtp-pass'
+  state.smtpError = '535 Authentication failed'
+  const failRes = await sendWelcomeRegistrationEmail({
+    userId: 'fail-user',
+    toEmail: 'fail@acu.edu.eg',
+    fullName: 'Fail Safe',
+    accountStatus: 'verified',
+  })
+  assert.equal(failRes.sent, false)
+  assert.equal(failRes.reason, 'smtp_error')
+
+  resetState()
+  const missingCfgRes = await sendWelcomeRegistrationEmail({
+    userId: 'no-cfg',
+    toEmail: 'nocfg@acu.edu.eg',
+    accountStatus: 'verified',
+  })
+  assert.equal(missingCfgRes.sent, false)
+  assert.equal(missingCfgRes.reason, 'missing_smtp_config')
 })

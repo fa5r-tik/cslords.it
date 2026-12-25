@@ -271,7 +271,15 @@ export default function AssignmentDetailPage() {
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <User className="w-4 h-4 text-[var(--blue-icon)]" />
+                        {sub.student?.avatar_url ? (
+                          <img
+                            src={sub.student.avatar_url}
+                            alt={sub.student.full_name || 'Student'}
+                            className="w-6 h-6 rounded-full object-cover border border-[var(--blue-border)]/60 shrink-0"
+                          />
+                        ) : (
+                          <User className="w-4 h-4 text-[var(--blue-icon)] shrink-0" />
+                        )}
                         <span className="text-sm font-semibold text-white">
                           {sub.student?.full_name || sub.student?.email}
                         </span>

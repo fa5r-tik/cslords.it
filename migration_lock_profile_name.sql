@@ -17,7 +17,7 @@ AS $$
 BEGIN
   IF (NEW.full_name IS DISTINCT FROM OLD.full_name)
      OR (NEW.avatar_url IS DISTINCT FROM OLD.avatar_url) THEN
-    IF pg_catalog.current_user IN ('authenticated', 'anon') THEN
+    IF current_user IN ('authenticated', 'anon') THEN
       RAISE EXCEPTION 'Forbidden: full_name and avatar_url are managed by Microsoft authentication and cannot be modified by users.'
         USING ERRCODE = '42501';
     END IF;

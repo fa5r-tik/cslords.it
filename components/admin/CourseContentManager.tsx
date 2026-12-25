@@ -36,6 +36,9 @@ import {
   reorderCourseFilesAction,
   deleteCourseFileAction,
   updateCourseBannerAction,
+  assignMaterialsToWeekAction,
+  removeWeekMaterialAction,
+  setFileWeeksAction,
 } from '@/app/(app)/admin/materialActions'
 import {
   Calendar,
@@ -57,6 +60,8 @@ import {
   ArrowDown,
   Image as ImageIcon,
   AlertTriangle,
+  Link2,
+  Search,
 } from 'lucide-react'
 
 interface CourseContentManagerProps {
@@ -128,6 +133,15 @@ interface AssignmentItem {
   max_score: number
 }
 
+interface WeekFileLinkItem {
+  id: string
+  course_id: string
+  week_id: string
+  file_id: string
+  component_type: 'lecture' | 'tutorial' | 'lab'
+  order_index: number
+}
+
 type ManagerTab = 'materials' | 'curriculum'
 
 export function CourseContentManager({ courseId }: CourseContentManagerProps) {
@@ -159,12 +173,25 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
   const [renamingFile, setRenamingFile] = useState<CourseFileItem | null>(null)
   const [renameFileName, setRenameFileName] = useState('')
   const [renameFileDesc, setRenameFileDesc] = useState('')
+  const [editFileWeekIds, setEditFileWeekIds] = useState<string[]>([])
+  const [editFileComponentType, setEditFileComponentType] = useState<'lecture' | 'tutorial' | 'lab'>('lecture')
 
-  // Curriculum (Weeks, Lessons, Assignments) State
+  // Curriculum (Weeks, Lessons, Assignments, Week-Material Links) State
   const [weeks, setWeeks] = useState<CourseWeekItem[]>([])
   const [lessons, setLessons] = useState<LessonItem[]>([])
   const [assignments, setAssignments] = useState<AssignmentItem[]>([])
+  const [weekFileLinks, setWeekFileLinks] = useState<WeekFileLinkItem[]>([])
+  const [weekLinksSchemaMissing, setWeekLinksSchemaMissing] = useState(false)
   const [expandedWeekId, setExpandedWeekId] = useState<string | null>(null)
+
+  // Link Materials to Week Modal
+  const [linkingWeekTarget, setLinkingWeekTarget] = useState<{
+    weekId: string
+    componentType: 'lecture' | 'tutorial' | 'lab'
+  } | null>(null)
+  const [selectedLinkFileIds, setSelectedLinkFileIds] = useState<string[]>([])
+  const [linkSearchQuery, setLinkSearchQuery] = useState('')
+  const [linkFolderFilter, setLinkFolderFilter] = useState<string>('all')
 
   // Week Modal
   const [isWeekModalOpen, setIsWeekModalOpen] = useState(false)
@@ -209,7 +236,7 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
   }, [])
 
   const fetchContentPayload = useCallback(async () => {
-    const [cRes, fRes, flRes, wRes, lRes, aRes] = await Promise.all([
+    const [cRes, fRes, flRes, wRes, lRes, aRes, wfRes] = await Promise.all([
       supabase
         .from('courses')
         .select('id, title, image_url, thumbnail_url, has_tutorial, has_lab')
@@ -240,10 +267,16 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         .select('*')
         .eq('course_id', courseId)
         .order('due_date', { ascending: true }),
+      supabase
+        .from('course_week_files')
+        .select('*')
+        .eq('course_id', courseId)
+        .order('order_index', { ascending: true }),
     ])
 
     const schemaMissing =
       isMissingMaterialsSchemaError(fRes.error) || isMissingMaterialsSchemaError(flRes.error)
+    const weekLinksMissing = isMissingMaterialsSchemaError(wfRes.error)
 
     return {
       courseData: (cRes.data as CourseSummary | null) ?? null,
@@ -253,6 +286,10 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
       weekList: (wRes.data as CourseWeekItem[]) || [],
       lessonList: (lRes.data as LessonItem[]) || [],
       assignmentList: (aRes.data as AssignmentItem[]) || [],
+      weekFileLinkList: weekLinksMissing
+        ? []
+        : ((wfRes.data as WeekFileLinkItem[]) || []),
+      weekLinksMissing,
     }
   }, [courseId, supabase])
 
@@ -280,6 +317,8 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
       )
       setLessons(payload.lessonList)
       setAssignments(payload.assignmentList)
+      setWeekFileLinks(payload.weekFileLinkList)
+      setWeekLinksSchemaMissing(payload.weekLinksMissing)
       setLoading(false)
     },
     []
@@ -520,11 +559,19 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
         renameFileName,
         renameFileDesc
       )
+      if (!weekLinksSchemaMissing) {
+        await setFileWeeksAction({
+          course_id: courseId,
+          file_id: renamingFile.id,
+          week_ids: editFileWeekIds,
+          component_type: editFileComponentType,
+        })
+      }
       setRenamingFile(null)
       showToast('success', 'File updated.')
       await loadData()
     } catch (err: unknown) {
-      showToast('error', err instanceof Error ? err.message : 'Failed to rename file.')
+      showToast('error', err instanceof Error ? err.message : 'Failed to update file.')
     } finally {
       setSubmitting(false)
     }
@@ -780,6 +827,74 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
       await loadData()
     } catch (err: unknown) {
       showToast('error', err instanceof Error ? err.message : 'Failed to delete assignment')
+    }
+  }
+
+  const inferComponentFromFolder = useCallback(
+    (folderId: string): 'lecture' | 'tutorial' | 'lab' => {
+      const folder = folders.find((f) => f.id === folderId)
+      const label = `${folder?.slug ?? ''} ${folder?.name ?? ''}`.toLowerCase()
+      if (label.includes('tutorial') || label.includes('section')) return 'tutorial'
+      if (label.includes('lab')) return 'lab'
+      return 'lecture'
+    },
+    [folders]
+  )
+
+  const openLinkMaterialsModal = (
+    weekId: string,
+    componentType: 'lecture' | 'tutorial' | 'lab'
+  ) => {
+    setLinkingWeekTarget({ weekId, componentType })
+    setSelectedLinkFileIds([])
+    setLinkSearchQuery('')
+    const matchingFolder = folders.find((f) => {
+      const label = `${f.slug} ${f.name}`.toLowerCase()
+      if (componentType === 'tutorial') return label.includes('tutorial') || label.includes('section')
+      if (componentType === 'lab') return label.includes('lab')
+      return label.includes('lecture')
+    })
+    setLinkFolderFilter(matchingFolder ? matchingFolder.id : 'all')
+  }
+
+  const handleAssignMaterialsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!linkingWeekTarget || selectedLinkFileIds.length === 0) return
+    setSubmitting(true)
+    try {
+      const res = await assignMaterialsToWeekAction({
+        course_id: courseId,
+        week_id: linkingWeekTarget.weekId,
+        component_type: linkingWeekTarget.componentType,
+        file_ids: selectedLinkFileIds,
+      })
+      if (res.schemaPending) {
+        showToast(
+          'error',
+          'Please run migration_week_files.sql in Supabase SQL Editor first.'
+        )
+      } else {
+        showToast('success', `Linked ${res.assigned} material(s) to week.`)
+        setLinkingWeekTarget(null)
+        await loadData()
+      }
+    } catch (err: unknown) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to link materials.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleUnlinkMaterial = async (linkId: string, fileName: string) => {
+    if (!confirm(`Remove "${fileName}" from this week? (The file stays in Folders & Materials.)`)) {
+      return
+    }
+    try {
+      await removeWeekMaterialAction(courseId, linkId)
+      showToast('success', `Removed "${fileName}" from week.`)
+      await loadData()
+    } catch (err: unknown) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to unlink material.')
     }
   }
 
@@ -1168,6 +1283,25 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                                     {file.description}
                                   </p>
                                 )}
+                                {(() => {
+                                  const linkedWeekNames = weekFileLinks
+                                    .filter((wf) => wf.file_id === file.id)
+                                    .map((wf) => weeks.find((w) => w.id === wf.week_id)?.title)
+                                    .filter(Boolean)
+                                  if (linkedWeekNames.length === 0) return null
+                                  return (
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                      {linkedWeekNames.map((wTitle, i) => (
+                                        <span
+                                          key={`${file.id}-wk-${i}`}
+                                          className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-[var(--blue-glow)]/15 text-[var(--blue-glow)] border border-[var(--blue-border)]/40"
+                                        >
+                                          {wTitle}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )
+                                })()}
                               </div>
                             </div>
 
@@ -1213,12 +1347,20 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  const existingFileLinks = weekFileLinks.filter(
+                                    (wf) => wf.file_id === file.id
+                                  )
                                   setRenamingFile(file)
                                   setRenameFileName(file.name)
                                   setRenameFileDesc(file.description || '')
+                                  setEditFileWeekIds(existingFileLinks.map((wf) => wf.week_id))
+                                  setEditFileComponentType(
+                                    existingFileLinks[0]?.component_type ||
+                                      inferComponentFromFolder(file.folder_id)
+                                  )
                                 }}
                                 className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                                title="Rename / Edit note"
+                                title="Edit file & linked weeks"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
@@ -1275,9 +1417,38 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
             </div>
           ) : (
             <div className="space-y-4">
+              {weekLinksSchemaMissing && (
+                <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                  <div>
+                    Week-to-material linking table (<code>course_week_files</code>) is not installed yet.
+                    Run <code>migration_week_files.sql</code> in Supabase SQL Editor to enable linking materials from Folders &amp; Materials into weeks.
+                  </div>
+                </div>
+              )}
+
               {weeks.map((week, idx) => {
                 const weekLessons = lessons.filter((l) => l.week_id === week.id)
                 const weekAssignments = assignments.filter((a) => a.week_id === week.id)
+                const weekMaterials = weekFileLinks
+                  .filter((wf) => wf.week_id === week.id)
+                  .map((wf) => ({
+                    link: wf,
+                    file: files.find((f) => f.id === wf.file_id) || null,
+                  }))
+                  .filter((entry): entry is { link: WeekFileLinkItem; file: CourseFileItem } =>
+                    Boolean(entry.file)
+                  )
+
+                const lectureMaterials = weekMaterials.filter(
+                  (m) => m.link.component_type === 'lecture'
+                )
+                const tutorialMaterials = weekMaterials.filter(
+                  (m) => m.link.component_type === 'tutorial'
+                )
+                const labMaterials = weekMaterials.filter(
+                  (m) => m.link.component_type === 'lab'
+                )
 
                 const lectureLessons = weekLessons.filter(
                   (l) => !l.component_type || l.component_type === 'lecture'
@@ -1339,16 +1510,18 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                               </span>
                             )}
                           </h3>
-                          <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
+                          <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1">
                             <Calendar className="w-3 h-3 text-[var(--blue-icon)]" />
                             {week.start_date
                               ? new Date(week.start_date).toLocaleDateString()
                               : 'N/A'}{' '}
                             -{' '}
                             {week.end_date ? new Date(week.end_date).toLocaleDateString() : 'N/A'}
-                            <span className="mx-2 text-slate-600">•</span>
+                            <span className="mx-1.5 text-slate-600">•</span>
+                            <span>{weekMaterials.length} Materials</span>
+                            <span className="mx-1.5 text-slate-600">•</span>
                             <span>{weekLessons.length} Lessons</span>
-                            <span className="mx-2 text-slate-600">•</span>
+                            <span className="mx-1.5 text-slate-600">•</span>
                             <span>{weekAssignments.length} Assignments</span>
                           </p>
                         </div>
@@ -1377,22 +1550,29 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                     {isExpanded && (
                       <div className="p-4 border-t border-slate-800 bg-[var(--bg-primary)]/20 space-y-6">
                         <div className="space-y-4 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
-                          <div className="flex items-center justify-between border-b border-slate-700/50 pb-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/50 pb-2">
                             <h4 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
                               <BookOpen className="w-4 h-4 text-[var(--blue-glow)]" /> Lectures / Main Content
                             </h4>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openLinkMaterialsModal(week.id, 'lecture')}
+                                className="text-[10px] bg-[var(--blue-glow)]/15 border border-[var(--blue-border)]/50 hover:bg-[var(--blue-glow)]/25 text-white px-2.5 py-1 rounded flex items-center gap-1 transition cursor-pointer"
+                              >
+                                <Link2 className="w-3 h-3 text-[var(--blue-glow)]" /> Link Material
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openLessonModal(null, week.id, 'lecture')}
-                                className="text-[10px] bg-slate-800 hover:bg-slate-700 text-white px-2 py-1 rounded flex items-center gap-1 transition"
+                                className="text-[10px] bg-slate-800 hover:bg-slate-700 text-white px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer"
                               >
                                 <PlusCircle className="w-3 h-3 text-[var(--blue-glow)]" /> Add Lesson
                               </button>
                               <button
                                 type="button"
                                 onClick={() => openAssignmentModal(null, week.id, 'lecture')}
-                                className="text-[10px] bg-slate-800 hover:bg-slate-700 text-white px-2 py-1 rounded flex items-center gap-1 transition"
+                                className="text-[10px] bg-slate-800 hover:bg-slate-700 text-white px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer"
                               >
                                 <PlusCircle className="w-3 h-3 text-[#9180ff]" /> Add Assignment
                               </button>
@@ -1400,6 +1580,62 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                           </div>
 
                           <div className="space-y-2">
+                            <p className="text-[10px] font-semibold text-[var(--blue-glow)] uppercase tracking-wider">
+                              Linked Materials ({lectureMaterials.length})
+                            </p>
+                            {lectureMaterials.length === 0 ? (
+                              <p className="text-[11px] text-slate-500 italic pl-1">
+                                No lecture files linked from Folders &amp; Materials yet.
+                              </p>
+                            ) : (
+                              lectureMaterials.map(({ link, file }) => {
+                                const folderName = folders.find((f) => f.id === file.folder_id)?.name
+                                return (
+                                  <div
+                                    key={link.id}
+                                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-800 bg-slate-800/40 hover:border-[var(--blue-border)]/50 transition"
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <span className="text-sm shrink-0">
+                                        {MATERIAL_FILE_ICONS[file.file_type] || MATERIAL_FILE_ICONS.other}
+                                      </span>
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-white truncate" dir="ltr">
+                                          {file.name}
+                                        </p>
+                                        {folderName && (
+                                          <p className="text-[10px] text-slate-400">
+                                            Folder: {folderName}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <a
+                                        href={`/api/go/${file.id}?mode=view`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="p-1 text-slate-300 hover:text-white transition"
+                                        title="Open file"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUnlinkMaterial(link.id, file.name)}
+                                        className="p-1 text-slate-400 hover:text-red-400 transition cursor-pointer"
+                                        title="Unlink from week"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                )
+                              })
+                            )}
+                          </div>
+
+                          <div className="space-y-2 pt-2 border-t border-slate-800/60">
                             <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                               Lessons ({lectureLessons.length})
                             </p>
@@ -1491,22 +1727,29 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
 
                         {course?.has_tutorial && (
                           <div className="space-y-4 bg-amber-500/5 p-4 rounded-xl border border-amber-500/30">
-                            <div className="flex items-center justify-between border-b border-amber-500/30 pb-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 pb-2">
                               <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                                 <GraduationCap className="w-4 h-4 text-amber-400" /> Tutorial Component
                               </h4>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openLinkMaterialsModal(week.id, 'tutorial')}
+                                  className="text-[10px] bg-amber-500/25 border border-amber-500/50 hover:bg-amber-500/35 text-amber-100 px-2.5 py-1 rounded flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  <Link2 className="w-3 h-3" /> Link Material
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openLessonModal(null, week.id, 'tutorial')}
-                                  className="text-[10px] bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-200 px-2 py-1 rounded flex items-center gap-1 transition"
+                                  className="text-[10px] bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-200 px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer"
                                 >
                                   <PlusCircle className="w-3 h-3" /> Add Tutorial Lesson
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => openAssignmentModal(null, week.id, 'tutorial')}
-                                  className="text-[10px] bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-200 px-2 py-1 rounded flex items-center gap-1 transition"
+                                  className="text-[10px] bg-amber-500/20 border border-amber-500/40 hover:bg-amber-500/30 text-amber-200 px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer"
                                 >
                                   <PlusCircle className="w-3 h-3" /> Add Tutorial Assignment
                                 </button>
@@ -1514,6 +1757,62 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                             </div>
 
                             <div className="space-y-2">
+                              <p className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
+                                Linked Tutorial Materials ({tutorialMaterials.length})
+                              </p>
+                              {tutorialMaterials.length === 0 ? (
+                                <p className="text-[11px] text-slate-500 italic pl-1">
+                                  No tutorial files linked from Folders &amp; Materials yet.
+                                </p>
+                              ) : (
+                                tutorialMaterials.map(({ link, file }) => {
+                                  const folderName = folders.find((f) => f.id === file.folder_id)?.name
+                                  return (
+                                    <div
+                                      key={link.id}
+                                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-amber-500/20 bg-slate-900/60 hover:border-amber-500/50 transition"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className="text-sm shrink-0">
+                                          {MATERIAL_FILE_ICONS[file.file_type] || MATERIAL_FILE_ICONS.other}
+                                        </span>
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-semibold text-white truncate" dir="ltr">
+                                            {file.name}
+                                          </p>
+                                          {folderName && (
+                                            <p className="text-[10px] text-slate-400">
+                                              Folder: {folderName}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <a
+                                          href={`/api/go/${file.id}?mode=view`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="p-1 text-slate-300 hover:text-white transition"
+                                          title="Open file"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleUnlinkMaterial(link.id, file.name)}
+                                          className="p-1 text-slate-400 hover:text-red-400 transition cursor-pointer"
+                                          title="Unlink from week"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )
+                                })
+                              )}
+                            </div>
+
+                            <div className="space-y-2 pt-2 border-t border-amber-500/20">
                               <p className="text-[10px] font-semibold text-amber-400/80 uppercase tracking-wider">
                                 Tutorial Lessons ({tutorialLessons.length})
                               </p>
@@ -1606,22 +1905,29 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
 
                         {course?.has_lab && (
                           <div className="space-y-4 bg-cyan-500/5 p-4 rounded-xl border border-cyan-500/30">
-                            <div className="flex items-center justify-between border-b border-cyan-500/30 pb-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-500/30 pb-2">
                               <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
                                 <Laptop className="w-4 h-4 text-cyan-400" /> Lab Component
                               </h4>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openLinkMaterialsModal(week.id, 'lab')}
+                                  className="text-[10px] bg-cyan-500/25 border border-cyan-500/50 hover:bg-cyan-500/35 text-cyan-100 px-2.5 py-1 rounded flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  <Link2 className="w-3 h-3" /> Link Material
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openLessonModal(null, week.id, 'lab')}
-                                  className="text-[10px] bg-cyan-500/20 border border-cyan-500/40 hover:bg-cyan-500/30 text-cyan-200 px-2 py-1 rounded flex items-center gap-1 transition"
+                                  className="text-[10px] bg-cyan-500/20 border border-cyan-500/40 hover:bg-cyan-500/30 text-cyan-200 px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer"
                                 >
                                   <PlusCircle className="w-3 h-3" /> Add Lab Lesson
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => openAssignmentModal(null, week.id, 'lab')}
-                                  className="text-[10px] bg-cyan-500/20 border border-cyan-500/40 hover:bg-cyan-500/30 text-cyan-200 px-2 py-1 rounded flex items-center gap-1 transition"
+                                  className="text-[10px] bg-cyan-500/20 border border-cyan-500/40 hover:bg-cyan-500/30 text-cyan-200 px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer"
                                 >
                                   <PlusCircle className="w-3 h-3" /> Add Lab Assignment
                                 </button>
@@ -1629,6 +1935,62 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
                             </div>
 
                             <div className="space-y-2">
+                              <p className="text-[10px] font-semibold text-cyan-300 uppercase tracking-wider">
+                                Linked Lab Materials ({labMaterials.length})
+                              </p>
+                              {labMaterials.length === 0 ? (
+                                <p className="text-[11px] text-slate-500 italic pl-1">
+                                  No lab files linked from Folders &amp; Materials yet.
+                                </p>
+                              ) : (
+                                labMaterials.map(({ link, file }) => {
+                                  const folderName = folders.find((f) => f.id === file.folder_id)?.name
+                                  return (
+                                    <div
+                                      key={link.id}
+                                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-cyan-500/20 bg-slate-900/60 hover:border-cyan-500/50 transition"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className="text-sm shrink-0">
+                                          {MATERIAL_FILE_ICONS[file.file_type] || MATERIAL_FILE_ICONS.other}
+                                        </span>
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-semibold text-white truncate" dir="ltr">
+                                            {file.name}
+                                          </p>
+                                          {folderName && (
+                                            <p className="text-[10px] text-slate-400">
+                                              Folder: {folderName}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <a
+                                          href={`/api/go/${file.id}?mode=view`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="p-1 text-slate-300 hover:text-white transition"
+                                          title="Open file"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleUnlinkMaterial(link.id, file.name)}
+                                          className="p-1 text-slate-400 hover:text-red-400 transition cursor-pointer"
+                                          title="Unlink from week"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )
+                                })
+                              )}
+                            </div>
+
+                            <div className="space-y-2 pt-2 border-t border-cyan-500/20">
                               <p className="text-[10px] font-semibold text-cyan-400/80 uppercase tracking-wider">
                                 Lab Lessons ({labLessons.length})
                               </p>
@@ -1787,6 +2149,238 @@ export function CourseContentManager({ courseId }: CourseContentManagerProps) {
             value={renameFileDesc}
             onChange={(e) => setRenameFileDesc(e.target.value)}
           />
+
+          {weeks.length > 0 && !weekLinksSchemaMissing && (
+            <div className="space-y-3 pt-2 border-t border-slate-800">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Component Type in Weeks
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(['lecture', 'tutorial', 'lab'] as const).map((comp) => (
+                    <label
+                      key={comp}
+                      className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-xs font-medium cursor-pointer transition ${
+                        editFileComponentType === comp
+                          ? 'border-[var(--blue-glow)] bg-[var(--blue-glow)]/15 text-white'
+                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="editFileComponent"
+                        checked={editFileComponentType === comp}
+                        onChange={() => setEditFileComponentType(comp)}
+                        className="accent-[var(--blue-glow)]"
+                      />
+                      <span className="capitalize">{comp}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Linked Weeks ({editFileWeekIds.length} selected)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {weeks.map((wk) => {
+                    const checked = editFileWeekIds.includes(wk.id)
+                    return (
+                      <label
+                        key={wk.id}
+                        className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs cursor-pointer transition ${
+                          checked
+                            ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/15 text-white font-semibold'
+                            : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setEditFileWeekIds((prev) =>
+                              e.target.checked
+                                ? [...prev, wk.id]
+                                : prev.filter((id) => id !== wk.id)
+                            )
+                          }}
+                          className="accent-[var(--blue-glow)]"
+                        />
+                        <span className="truncate">{wk.title}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </form>
+      </Modal>
+
+      {/* Link Materials from Folders & Materials to Week Modal */}
+      <Modal
+        isOpen={!!linkingWeekTarget}
+        onClose={() => setLinkingWeekTarget(null)}
+        title={`Link Materials to ${
+          weeks.find((w) => w.id === linkingWeekTarget?.weekId)?.title || 'Week'
+        } (${linkingWeekTarget?.componentType || 'lecture'})`}
+        maxWidth="max-w-2xl"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => setLinkingWeekTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="ccm-link-materials-form"
+              isLoading={submitting}
+              disabled={selectedLinkFileIds.length === 0}
+            >
+              Link Selected ({selectedLinkFileIds.length})
+            </Button>
+          </>
+        }
+      >
+        <form id="ccm-link-materials-form" onSubmit={handleAssignMaterialsSubmit} className="space-y-4">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={linkSearchQuery}
+              onChange={(e) => setLinkSearchQuery(e.target.value)}
+              placeholder="Search files in Folders & Materials..."
+              className="w-full bg-[var(--bg-primary)]/60 border border-[var(--blue-border)]/40 rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[var(--blue-border)]"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLinkFolderFilter('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                linkFolderFilter === 'all'
+                  ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/20 text-white'
+                  : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-white'
+              }`}
+            >
+              All Folders ({files.length})
+            </button>
+            {folders.map((folder) => {
+              const count = files.filter((f) => f.folder_id === folder.id).length
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  onClick={() => setLinkFolderFilter(folder.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    linkFolderFilter === folder.id
+                      ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/20 text-white'
+                      : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {folder.name} ({count})
+                </button>
+              )
+            })}
+          </div>
+
+          {(() => {
+            const q = linkSearchQuery.trim().toLowerCase()
+            const candidateFiles = files.filter((f) => {
+              if (linkFolderFilter !== 'all' && f.folder_id !== linkFolderFilter) return false
+              if (!q) return true
+              return (
+                f.name.toLowerCase().includes(q) ||
+                (f.description || '').toLowerCase().includes(q)
+              )
+            })
+
+            if (candidateFiles.length === 0) {
+              return (
+                <div className="p-6 text-center text-xs text-slate-400 border border-slate-800 rounded-xl bg-slate-900/40">
+                  No material files match your filter. Add files in Folders &amp; Materials first.
+                </div>
+              )
+            }
+
+            return (
+              <div className="space-y-2">
+                {candidateFiles.map((file) => {
+                  const alreadyInTargetWeek = weekFileLinks.some(
+                    (wf) =>
+                      wf.week_id === linkingWeekTarget?.weekId && wf.file_id === file.id
+                  )
+                  const otherWeekNames = weekFileLinks
+                    .filter(
+                      (wf) =>
+                        wf.file_id === file.id && wf.week_id !== linkingWeekTarget?.weekId
+                    )
+                    .map((wf) => weeks.find((w) => w.id === wf.week_id)?.title)
+                    .filter(Boolean)
+                  const checked = selectedLinkFileIds.includes(file.id)
+                  const folderName = folders.find((f) => f.id === file.folder_id)?.name
+
+                  return (
+                    <label
+                      key={file.id}
+                      className={`flex items-start gap-3 p-3 rounded-xl border text-xs transition ${
+                        alreadyInTargetWeek
+                          ? 'border-emerald-500/30 bg-emerald-500/5 opacity-75 cursor-not-allowed'
+                          : checked
+                          ? 'border-[var(--blue-border)] bg-[var(--blue-glow)]/15 cursor-pointer'
+                          : 'border-slate-800 bg-slate-900/50 hover:border-slate-700 cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={alreadyInTargetWeek}
+                        checked={alreadyInTargetWeek || checked}
+                        onChange={(e) => {
+                          if (alreadyInTargetWeek) return
+                          setSelectedLinkFileIds((prev) =>
+                            e.target.checked
+                              ? [...prev, file.id]
+                              : prev.filter((id) => id !== file.id)
+                          )
+                        }}
+                        className="mt-0.5 accent-[var(--blue-glow)]"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>
+                            {MATERIAL_FILE_ICONS[file.file_type] || MATERIAL_FILE_ICONS.other}
+                          </span>
+                          <span className="font-semibold text-white truncate" dir="ltr">
+                            {file.name}
+                          </span>
+                          {folderName && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                              {folderName}
+                            </span>
+                          )}
+                          {alreadyInTargetWeek && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              Already linked
+                            </span>
+                          )}
+                        </div>
+                        {otherWeekNames.length > 0 && (
+                          <p className="text-[10px] text-slate-400">
+                            Also linked to: {otherWeekNames.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    </label>
+                  )
+                })}
+              </div>
+            )
+          })()}
         </form>
       </Modal>
 

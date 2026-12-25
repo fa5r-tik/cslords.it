@@ -52,9 +52,20 @@ export default function ChatPage() {
 
       if (roomsData) {
         setRooms(roomsData as ChatRoom[])
+        const requestedRoomId =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('room')
+            : null
+        const requestedRoom = requestedRoomId
+          ? roomsData.find((r) => r.id === requestedRoomId)
+          : null
         const globalRoom = roomsData.find((r) => r.type === 'global')
-        if (globalRoom) {
-          setActiveRoom(globalRoom as ChatRoom)
+        const initialRoom = requestedRoom || globalRoom || roomsData[0]
+        if (initialRoom) {
+          setActiveRoom(initialRoom as ChatRoom)
+          if (requestedRoom) {
+            setMobileView('chat')
+          }
         }
       }
 

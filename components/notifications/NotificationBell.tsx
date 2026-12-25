@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
-import { Bell, CheckCheck, Trash2 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Bell, CheckCheck, Megaphone, MessageCircle, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { NotificationType } from '@/types/database.types'
 
@@ -15,13 +16,16 @@ interface NotificationItem {
 
 export function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [liveToast, setLiveToast] = useState<NotificationItem | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [userId, setUserId] = useState<string | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const router = useRouter()
   const supabase = createClient()
 
   useEffect(() => {
-    let channel: any = null
+    let channel: ReturnType<typeof supabase.channel> | null = null
 
     async function loadNotifications() {
       const { data: { user } } = await supabase.auth.getUser()
@@ -51,7 +55,13 @@ export function NotificationBell() {
             filter: `user_id=eq.${user.id}`,
           },
           (payload) => {
-            setNotifications((prev) => [payload.new as NotificationItem, ...prev])
+            const incoming = payload.new as NotificationItem
+            setNotifications((prev) => [incoming, ...prev])
+            setLiveToast(incoming)
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+            toastTimerRef.current = setTimeout(() => {
+              setLiveToast((curr) => (curr?.id === incoming.id ? null : curr))
+            }, 6500)
           }
         )
         .subscribe()
@@ -62,6 +72,9 @@ export function NotificationBell() {
     return () => {
       if (channel) {
         supabase.removeChannel(channel)
+      }
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current)
       }
     }
   }, [supabase])
@@ -89,11 +102,19 @@ export function NotificationBell() {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
   }
 
-  const markSingleAsRead = async (id: string) => {
-    await supabase.from('notifications').update({ read: true }).eq('id', id)
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    )
+  const markSingleAsRead = async (n: NotificationItem) => {
+    if (!n.read) {
+      await supabase.from('notifications').update({ read: true }).eq('id', n.id)
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
+      )
+    }
+    setIsOpen(false)
+    if (n.type === 'discussion') {
+      router.push('/chat')
+    } else if (n.type === 'course') {
+      router.push('/home')
+    }
   }
 
   return (
@@ -138,7 +159,7 @@ export function NotificationBell() {
               notifications.map((n) => (
                 <div
                   key={n.id}
-                  onClick={() => markSingleAsRead(n.id)}
+                  onClick={() => markSingleAsRead(n)}
                   className={`p-3.5 text-xs transition cursor-pointer flex items-start gap-3 ${
                     n.read
                       ? 'opacity-70 bg-transparent hover:bg-[var(--bg-primary)]/40'
@@ -158,6 +179,60 @@ export function NotificationBell() {
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {/* Real-time Live Notification Toast */}
+      {liveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[100] rounded-xl bg-[#0b1023]/95 backdrop-blur-xl border border-[var(--blue-border)] shadow-[0_12px_35px_rgba(30,110,255,0.3)] p-3.5 flex items-start gap-3 animate-fadeIn"
+        >
+          <div
+            onClick={() => {
+              const target = liveToast
+              setLiveToast(null)
+              void markSingleAsRead(target)
+            }}
+            className="flex items-start gap-3 flex-1 min-w-0 cursor-pointer"
+          >
+            <div
+              className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center border ${
+                liveToast.type === 'discussion'
+                  ? 'bg-[var(--blue-glow)]/15 border-[var(--blue-border)]/50 text-[var(--blue-glow)]'
+                  : 'bg-[var(--red-action)]/15 border-[var(--red-action)]/50 text-[var(--red-glow)]'
+              }`}
+            >
+              {liveToast.type === 'discussion' ? (
+                <MessageCircle className="w-4 h-4" />
+              ) : liveToast.type === 'course' ? (
+                <Megaphone className="w-4 h-4" />
+              ) : (
+                <Bell className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold text-[var(--blue-glow)] uppercase tracking-wider mb-0.5">
+                {liveToast.type === 'discussion'
+                  ? 'New Mention'
+                  : liveToast.type === 'course'
+                  ? 'New Announcement'
+                  : 'Notification'}
+              </p>
+              <p className="text-xs text-white font-medium leading-relaxed line-clamp-2">
+                {liveToast.message}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveToast(null)}
+            aria-label="Dismiss notification"
+            className="shrink-0 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
     </div>

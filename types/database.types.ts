@@ -425,6 +425,58 @@ export type Database = {
           }
         ]
       }
+      course_week_files: {
+        Row: {
+          id: string
+          course_id: string
+          week_id: string
+          file_id: string
+          component_type: string
+          order_index: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          course_id: string
+          week_id: string
+          file_id: string
+          component_type?: string
+          order_index?: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          course_id?: string
+          week_id?: string
+          file_id?: string
+          component_type?: string
+          order_index?: number
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_week_files_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "course_week_files_week_id_fkey"
+            columns: ["week_id"]
+            isOneToOne: false
+            referencedRelation: "course_weeks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "course_week_files_file_id_fkey"
+            columns: ["file_id"]
+            isOneToOne: false
+            referencedRelation: "course_files"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       course_weeks: {
         Row: {
           id: string

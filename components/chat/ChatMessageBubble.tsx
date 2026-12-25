@@ -30,12 +30,43 @@ interface ChatMessageBubbleProps {
   message: ChatMessageData
   isOwn: boolean
   isAdmin: boolean
+  currentUserName?: string | null
   replyTargetMessage?: QuotedMessageData | null
   isHighlighted?: boolean
   onDelete: (messageId: string) => void
   onEdit: (messageId: string, currentContent: string) => void
   onReply: (message: ChatMessageData) => void
   onScrollToMessage?: (messageId: string) => void
+}
+
+function renderMessageWithMentions(
+  content: string,
+  currentUserName?: string | null,
+  isOwn?: boolean
+) {
+  const myTag = currentUserName ? formatFirstTwoNames(currentUserName).toLowerCase() : null
+  const parts = content.split(/(@[\p{L}\p{N}_]+(?:\s+[\p{L}\p{N}_]+)?)/gu)
+  return parts.map((part, idx) => {
+    if (!part.startsWith('@') || part.length < 2) {
+      return <span key={idx}>{part}</span>
+    }
+    const cleanTag = part.slice(1).trim().toLowerCase()
+    const isMe = !!myTag && (cleanTag === myTag || myTag.startsWith(cleanTag))
+    return (
+      <span
+        key={idx}
+        className={`inline-block rounded px-1 font-semibold ${
+          isMe
+            ? 'bg-amber-400/25 text-amber-200 ring-1 ring-amber-400/40'
+            : isOwn
+            ? 'bg-white/20 text-white'
+            : 'bg-[var(--blue-glow)]/20 text-[var(--blue-glow)]'
+        }`}
+      >
+        {part}
+      </span>
+    )
+  })
 }
 
 const YEAR_LABELS: Record<number, string> = {
@@ -69,6 +100,7 @@ export function ChatMessageBubble({
   message,
   isOwn,
   isAdmin,
+  currentUserName,
   replyTargetMessage,
   isHighlighted,
   onDelete,
@@ -229,7 +261,7 @@ export function ChatMessageBubble({
               </div>
             )}
 
-            {message.content}
+            {renderMessageWithMentions(message.content, currentUserName, isOwn)}
           </div>
 
           {/* Action buttons — other users' messages side (right of bubble) */}
