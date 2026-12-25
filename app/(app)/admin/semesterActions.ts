@@ -9,6 +9,7 @@ interface SemesterPayload {
   name: string
   semester_number: number
   enrollment_mode: EnrollmentMode
+  is_active?: boolean
 }
 
 export async function createSemesterAction(payload: SemesterPayload) {
@@ -33,6 +34,17 @@ export async function toggleSemesterModeAction(semesterId: string, newMode: Enro
   const { error } = await supabase
     .from('semesters')
     .update({ enrollment_mode: newMode })
+    .eq('id', semesterId)
+  if (error) throw new Error(error.message)
+  return { success: true }
+}
+
+export async function toggleSemesterActiveAction(semesterId: string, isActive: boolean) {
+  await requireAdmin()
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('semesters')
+    .update({ is_active: isActive })
     .eq('id', semesterId)
   if (error) throw new Error(error.message)
   return { success: true }

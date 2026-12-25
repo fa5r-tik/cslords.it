@@ -20,6 +20,10 @@ import {
   Layers,
   User,
   ArrowRight,
+  PlusCircle,
+  MinusCircle,
+  Search,
+  Globe,
 } from 'lucide-react'
 
 interface Level {
@@ -34,6 +38,8 @@ interface Semester {
   name: string
   semester_number: number
   enrollment_mode: EnrollmentMode
+  is_active?: boolean
+  level?: Level | null
 }
 
 interface ProfileWithLevel {
@@ -53,14 +59,21 @@ interface CourseItem {
   doctor?: { full_name: string | null } | null
   is_active: boolean
   semester_id: string | null
+  academic_year: number | null
+  semester_info?: Semester | null
 }
 
 export default function MySemesterPage() {
   const [profile, setProfile] = useState<ProfileWithLevel | null>(null)
   const [level, setLevel] = useState<Level | null>(null)
   const [semesters, setSemesters] = useState<Semester[]>([])
+  const [allLevels, setAllLevels] = useState<Level[]>([])
   const [activeSemesterId, setActiveSemesterId] = useState<string>('')
   const [allSemesterCourses, setAllSemesterCourses] = useState<CourseItem[]>([])
+  const [otherYearCourses, setOtherYearCourses] = useState<CourseItem[]>([])
+  const [otherYearFilter, setOtherYearFilter] = useState<string>('all')
+  const [otherSearch, setOtherSearch] = useState<string>('')
+  const [togglingCourseId, setTogglingCourseId] = useState<string | null>(null)
   const [enrolledIdsSet, setEnrolledIdsSet] = useState<Set<string>>(new Set())
   const [manualSelectedIds, setManualSelectedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
@@ -80,62 +93,74 @@ export default function MySemesterPage() {
     } = await supabase.auth.getUser()
     if (!user) return null
 
-    const { data: profData } = await supabase
-      .from('profiles')
-      .select('id, academic_year, semester, level:levels(*)')
-      .eq('id', user.id)
-      .single()
-
-    if (!profData) return null
-
-    const typedProfile = profData as unknown as ProfileWithLevel
-    const studentLevel = typedProfile.level || null
-
-    let fetchedSemesters: Semester[] = []
-    if (studentLevel) {
-      const { data: semData } = await supabase
+    const [profRes, levelsRes, allSemRes, coursesRes, enrollmentsRes] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, academic_year, semester, level:levels(*)')
+        .eq('id', user.id)
+        .single(),
+      supabase.from('levels').select('*').order('level_number', { ascending: true }),
+      supabase
         .from('semesters')
-        .select('*')
-        .eq('level_id', studentLevel.id)
-        .order('semester_number', { ascending: true })
-      fetchedSemesters = (semData as Semester[]) || []
-    }
-
-    const semIds = fetchedSemesters.map((s) => s.id)
-    let fetchedCourses: CourseItem[] = []
-
-    if (semIds.length > 0) {
-      const { data } = await supabase
+        .select('*, level:levels(*)')
+        .order('semester_number', { ascending: true }),
+      supabase
         .from('courses')
-        .select('*, doctor:profiles!courses_doctor_id_fkey(full_name)')
-        .in('semester_id', semIds)
+        .select(
+          '*, doctor:profiles!courses_doctor_id_fkey(full_name), semester_info:semesters(*, level:levels(*))'
+        )
         .eq('is_active', true)
-        .order('title', { ascending: true })
-      fetchedCourses = (data as unknown as CourseItem[]) || []
-    } else {
-      const { data } = await supabase
-        .from('courses')
-        .select('*, doctor:profiles!courses_doctor_id_fkey(full_name)')
-        .eq('is_active', true)
-        .order('title', { ascending: true })
-      fetchedCourses = (data as unknown as CourseItem[]) || []
-    }
+        .order('title', { ascending: true }),
+      supabase.from('student_courses').select('course_id').eq('student_id', user.id),
+    ])
 
-    const { data: enrollments } = await supabase
-      .from('student_courses')
-      .select('course_id')
-      .eq('student_id', user.id)
+    if (!profRes.data) return null
+
+    const typedProfile = profRes.data as unknown as ProfileWithLevel
+    const studentLevel = typedProfile.level || null
+    const studentLevelNumber = studentLevel?.level_number ?? typedProfile.academic_year ?? null
+
+    // Only expose active semesters (is_active !== false)
+    const activeSemestersAll = ((allSemRes.data as unknown as Semester[]) || []).filter(
+      (s) => s.is_active !== false
+    )
+
+    const fetchedSemesters = studentLevel
+      ? activeSemestersAll.filter((s) => s.level_id === studentLevel.id)
+      : []
+
+    const activeSemIds = new Set(activeSemestersAll.map((s) => s.id))
+    const ownSemIds = new Set(fetchedSemesters.map((s) => s.id))
+
+    const allActiveCourses = ((coursesRes.data as unknown as CourseItem[]) || []).filter((c) => {
+      if (c.semester_id && !activeSemIds.has(c.semester_id)) return false
+      return true
+    })
+
+    const fetchedCourses =
+      ownSemIds.size > 0
+        ? allActiveCourses.filter((c) => c.semester_id && ownSemIds.has(c.semester_id))
+        : []
+
+    const crossYearCourses = allActiveCourses.filter((c) => {
+      if (c.semester_id && ownSemIds.has(c.semester_id)) return false
+      const courseYear = c.semester_info?.level?.level_number ?? c.academic_year ?? null
+      if (studentLevelNumber !== null && courseYear === studentLevelNumber) return false
+      return true
+    })
 
     const enrolled = new Set<string>()
-    for (const e of enrollments || []) {
+    for (const e of enrollmentsRes.data || []) {
       enrolled.add(e.course_id)
     }
 
     return {
       typedProfile,
       studentLevel,
+      fetchedLevels: (levelsRes.data as Level[]) || [],
       fetchedSemesters,
       fetchedCourses,
+      crossYearCourses,
       enrolled,
     }
   }, [supabase])
@@ -150,8 +175,10 @@ export default function MySemesterPage() {
       }
       setProfile(res.typedProfile)
       setLevel(res.studentLevel)
+      setAllLevels(res.fetchedLevels)
       setSemesters(res.fetchedSemesters)
       setAllSemesterCourses(res.fetchedCourses)
+      setOtherYearCourses(res.crossYearCourses)
       setEnrolledIdsSet(res.enrolled)
       setManualSelectedIds(new Set(res.enrolled))
 
@@ -248,6 +275,77 @@ export default function MySemesterPage() {
       setSaving(false)
     }
   }
+
+  const handleToggleOtherYearEnrollment = async (course: CourseItem) => {
+    if (!profile) return
+    const isCurrentlyEnrolled = enrolledIdsSet.has(course.id)
+    setTogglingCourseId(course.id)
+    setToastMsg(null)
+
+    try {
+      if (isCurrentlyEnrolled) {
+        const { error } = await supabase
+          .from('student_courses')
+          .delete()
+          .eq('student_id', profile.id)
+          .eq('course_id', course.id)
+        if (error) {
+          showToast('error', error.message || 'Failed to drop course.')
+          return
+        }
+        setEnrolledIdsSet((prev) => {
+          const next = new Set(prev)
+          next.delete(course.id)
+          return next
+        })
+        showToast('success', `Removed ${course.title} from your courses.`)
+      } else {
+        const { error } = await supabase.from('student_courses').insert({
+          student_id: profile.id,
+          course_id: course.id,
+          progress: 0,
+        })
+        if (error) {
+          showToast('error', error.message || 'Failed to enroll in course.')
+          return
+        }
+        setEnrolledIdsSet((prev) => {
+          const next = new Set(prev)
+          next.add(course.id)
+          return next
+        })
+        showToast('success', `Enrolled in ${course.title}!`)
+      }
+    } finally {
+      setTogglingCourseId(null)
+    }
+  }
+
+  const otherYearsAvailable = useMemo(() => {
+    const myYear = level?.level_number ?? profile?.academic_year ?? null
+    return allLevels.filter((l) => l.level_number !== myYear)
+  }, [allLevels, level, profile])
+
+  const filteredOtherYearCourses = useMemo(() => {
+    return otherYearCourses.filter((c) => {
+      const courseYear = c.semester_info?.level?.level_number ?? c.academic_year ?? null
+      if (otherYearFilter !== 'all' && courseYear !== Number(otherYearFilter)) {
+        return false
+      }
+      if (otherSearch.trim()) {
+        const q = otherSearch.trim().toLowerCase()
+        const titleMatch = c.title.toLowerCase().includes(q)
+        const codeMatch = (c.code || '').toLowerCase().includes(q)
+        if (!titleMatch && !codeMatch) return false
+      }
+      return true
+    })
+  }, [otherYearCourses, otherYearFilter, otherSearch])
+
+  const enrolledOtherCount = useMemo(
+    () => otherYearCourses.filter((c) => enrolledIdsSet.has(c.id)).length,
+    [otherYearCourses, enrolledIdsSet]
+  )
 
   if (loading) {
     return (
@@ -379,7 +477,11 @@ export default function MySemesterPage() {
           )}
         </div>
 
-        {availableCourses.length === 0 ? (
+        {semesters.length === 0 ? (
+          <div className="p-12 text-center text-slate-400 text-xs">
+            No active semesters are currently available for your academic year.
+          </div>
+        ) : availableCourses.length === 0 ? (
           <div className="p-12 text-center text-slate-400 text-xs">
             No active courses available for this semester yet.
           </div>
@@ -435,6 +537,141 @@ export default function MySemesterPage() {
           </div>
         )}
       </div>
+
+      {/* Enroll in Courses from Other Academic Years */}
+      {otherYearCourses.length > 0 && (
+        <div className="lms-card p-6 sm:p-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-700/60">
+            <div>
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Globe className="w-5 h-5 text-[var(--blue-glow)]" />
+                Courses from Other Academic Years
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Need to register a course from another year? Enroll or drop any active course below.
+                {enrolledOtherCount > 0 && ` • ${enrolledOtherCount} enrolled`}
+              </p>
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search other years..."
+                value={otherSearch}
+                onChange={(e) => setOtherSearch(e.target.value)}
+                className="w-full bg-[var(--bg-primary)]/50 border border-slate-700/80 rounded-lg pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[var(--blue-border)]"
+              />
+            </div>
+          </div>
+
+          {/* Year Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setOtherYearFilter('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                otherYearFilter === 'all'
+                  ? 'bg-[var(--blue-glow)]/20 border-[var(--blue-border)] text-white'
+                  : 'bg-[var(--bg-primary)]/40 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              All Other Years ({otherYearCourses.length})
+            </button>
+            {otherYearsAvailable.map((lvl) => (
+              <button
+                key={lvl.id}
+                type="button"
+                onClick={() => setOtherYearFilter(String(lvl.level_number))}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                  otherYearFilter === String(lvl.level_number)
+                    ? 'bg-[var(--blue-glow)]/20 border-[var(--blue-border)] text-white'
+                    : 'bg-[var(--bg-primary)]/40 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                {lvl.name}
+              </button>
+            ))}
+          </div>
+
+          {filteredOtherYearCourses.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No courses match your filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredOtherYearCourses.map((c) => {
+                const isEnrolled = enrolledIdsSet.has(c.id)
+                const isBusy = togglingCourseId === c.id
+                const courseYearLabel =
+                  c.semester_info?.level?.name ||
+                  (c.academic_year ? academicYearLabel(c.academic_year) : 'Other Year')
+                const courseSemLabel = c.semester_info?.name || null
+
+                return (
+                  <div
+                    key={c.id}
+                    className={`p-4 rounded-xl border transition-all flex items-start justify-between gap-3 ${
+                      isEnrolled
+                        ? 'bg-[var(--bg-secondary)]/90 border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.12)]'
+                        : 'bg-[var(--bg-primary)]/40 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <Badge variant="blue">{courseYearLabel}</Badge>
+                        {courseSemLabel && <Badge variant="red">{courseSemLabel}</Badge>}
+                        {c.code && <Badge variant="blue">{c.code}</Badge>}
+                      </div>
+                      <h3 className="text-sm font-bold text-white truncate">{c.title}</h3>
+                      {c.description && (
+                        <p className="text-xs text-slate-400 mt-1 line-clamp-2">{c.description}</p>
+                      )}
+                      {c.doctor?.full_name && (
+                        <p className="text-[11px] text-amber-300 flex items-center gap-1 mt-2 font-medium">
+                          <User className="w-3 h-3 text-amber-400" /> {c.doctor.full_name}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-end gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleOtherYearEnrollment(c)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer disabled:opacity-50 ${
+                          isEnrolled
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300'
+                            : 'bg-[var(--blue-glow)]/15 border-[var(--blue-border)]/60 text-white hover:bg-[var(--blue-glow)]/30'
+                        }`}
+                      >
+                        {isEnrolled ? (
+                          <>
+                            <MinusCircle className="w-3.5 h-3.5" />
+                            <span>{isBusy ? 'Updating...' : 'Enrolled'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <PlusCircle className="w-3.5 h-3.5" />
+                            <span>{isBusy ? 'Enrolling...' : 'Enroll'}</span>
+                          </>
+                        )}
+                      </button>
+
+                      <Link
+                        href={`/courses/${c.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-primary)]/80 border border-slate-700 hover:border-[var(--blue-border)] text-[11px] font-semibold text-slate-200 hover:text-white transition"
+                      >
+                        Open <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

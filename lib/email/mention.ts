@@ -44,7 +44,9 @@ function markMentionSent(key: string, nowMs = Date.now()) {
   recentlySentMentions.set(key, nowMs)
 }
 
-export function buildMentionEmailContent(params: Omit<MentionEmailParams, 'recipientId'>) {
+export function buildMentionEmailContent(
+  params: Omit<MentionEmailParams, 'recipientId'> & { messageId?: string }
+) {
   const safeOrigin = resolveSafeSiteUrl(params.siteUrl)
   const recipientName = sanitizeSingleLine(
     params.recipientName?.trim() || params.toEmail.split('@')[0] || 'Student'
@@ -60,7 +62,9 @@ export function buildMentionEmailContent(params: Omit<MentionEmailParams, 'recip
   const safeRoomHtml = escapeHtml(roomName)
   const safePreviewHtml = escapeHtml(previewDisplay).replace(/\r?\n/g, '<br />')
 
-  const chatUrl = `${safeOrigin}/chat?room=${encodeURIComponent(params.roomId)}`
+  const chatUrl = params.messageId
+    ? `${safeOrigin}/chat?room=${encodeURIComponent(params.roomId)}&msg=${encodeURIComponent(params.messageId)}`
+    : `${safeOrigin}/chat?room=${encodeURIComponent(params.roomId)}`
   const safeChatUrlHtml = escapeHtml(chatUrl)
 
   const subject = `${senderName} mentioned you in ${roomName} — CS Lords`

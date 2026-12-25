@@ -1,15 +1,12 @@
 'use client'
 
 import { Search, Filter } from 'lucide-react'
-import { CourseLevel } from '@/types/database.types'
 
 interface CourseFiltersProps {
   search: string
   setSearch: (val: string) => void
   category: string
   setCategory: (val: string) => void
-  level: string
-  setLevel: (val: string) => void
   categories: string[]
 }
 
@@ -18,8 +15,6 @@ export function CourseFilters({
   setSearch,
   category,
   setCategory,
-  level,
-  setLevel,
   categories,
 }: CourseFiltersProps) {
   return (
@@ -52,18 +47,6 @@ export function CourseFilters({
               {cat}
             </option>
           ))}
-        </select>
-
-        {/* Level Dropdown */}
-        <select
-          value={level}
-          onChange={(e) => setLevel(e.target.value)}
-          className="w-full sm:w-auto bg-[var(--bg-primary)]/40 backdrop-blur-md border border-[var(--blue-border)]/40 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--blue-border)]"
-        >
-          <option value="" className="bg-[var(--bg-secondary)] text-white">All Levels</option>
-          <option value="beginner" className="bg-[var(--bg-secondary)] text-white">Beginner</option>
-          <option value="intermediate" className="bg-[var(--bg-secondary)] text-white">Intermediate</option>
-          <option value="advanced" className="bg-[var(--bg-secondary)] text-white">Advanced</option>
         </select>
       </div>
     </div>

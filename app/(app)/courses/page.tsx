@@ -1,8 +1,7 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { CourseGrid } from '@/components/courses/CourseGrid'
 import { CourseFilters } from '@/components/courses/CourseFilters'
@@ -17,9 +16,8 @@ import { academicYearLabel } from '@/lib/utils/academic'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Skeleton } from '@/components/ui/Skeleton'
 import type { CourseLevel, UserRole } from '@/types/database.types'
-import { PlusCircle, SlidersHorizontal, Check } from 'lucide-react'
+import { PlusCircle, SlidersHorizontal, Check, BookOpen, ArrowRight } from 'lucide-react'
 
 interface CatalogCourseItem {
   id: string
@@ -43,6 +41,7 @@ interface CatalogCourseItem {
     name?: string
     level_id?: string | null
     semester_number?: number | null
+    is_active?: boolean
     level?: { id: string; name: string; level_number: number } | null
   } | null
   enrolled?: boolean
@@ -54,20 +53,14 @@ interface CatalogCourseItem {
   searchableMaterials?: string[]
 }
 
-function CoursesCatalogContent() {
-  const searchParams = useSearchParams()
-  const urlYearParam = searchParams.get('year')
-
+export default function CoursesPage() {
   const [courses, setCourses] = useState<CatalogCourseItem[]>([])
   const [academicLevels, setAcademicLevels] = useState<AcademicLevelOption[]>([])
   const [academicSemesters, setAcademicSemesters] = useState<AcademicSemesterOption[]>([])
-  const [yearFilter, setYearFilter] = useState<string>(urlYearParam || '')
   const [semesterFilter, setSemesterFilter] = useState<string>('')
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'enrolled'>('all')
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
-  const [level, setLevel] = useState('')
   const [categories, setCategories] = useState<string[]>([])
   const [role, setRole] = useState<UserRole>('student')
   const [userId, setUserId] = useState<string | null>(null)
@@ -78,7 +71,6 @@ function CoursesCatalogContent() {
   const [newCode, setNewCode] = useState('')
   const [newDescription, setNewDescription] = useState('')
   const [newCategory, setNewCategory] = useState('')
-  const [newLevel, setNewLevel] = useState<CourseLevel>('beginner')
   const [newDepartment, setNewDepartment] = useState('Computer Science')
   const [selectedLevelId, setSelectedLevelId] = useState('')
   const [selectedSemesterId, setSelectedSemesterId] = useState('')
@@ -136,7 +128,7 @@ function CoursesCatalogContent() {
         created_at,
         teacher:profiles!courses_teacher_id_fkey(full_name),
         doctor:profiles!courses_doctor_id_fkey(full_name),
-        semester_info:semesters(id, name, level_id, semester_number, level:levels(id, name, level_number))
+        semester_info:semesters(id, name, level_id, semester_number, is_active, level:levels(id, name, level_number))
       `)
       .order('created_at', { ascending: false })
 
@@ -245,17 +237,14 @@ function CoursesCatalogContent() {
       setAcademicLevels(payload.fetchedLevels)
       setAcademicSemesters(payload.fetchedSemesters)
 
-      if (applyInitialDefaults && !urlYearParam && payload.currentRole === 'student') {
-        if (payload.studentYear) {
-          setYearFilter(String(payload.studentYear))
-        }
+      if (applyInitialDefaults && payload.currentRole === 'student') {
         if (payload.studentSemester) {
           setSemesterFilter(String(payload.studentSemester))
         }
       }
       setLoading(false)
     },
-    [urlYearParam]
+    []
   )
 
   const loadCourses = useCallback(async () => {
@@ -278,27 +267,26 @@ function CoursesCatalogContent() {
   const semesterOptions = useMemo(() => {
     const nums = new Set<number>()
     for (const s of academicSemesters) {
-      if (!yearFilter || s.level?.level_number === Number(yearFilter)) {
-        nums.add(s.semester_number)
-      }
+      if (role === 'student' && (s as { is_active?: boolean }).is_active === false) continue
+      nums.add(s.semester_number)
     }
     for (const c of courses) {
-      if (!yearFilter || c.academic_year === Number(yearFilter)) {
-        if (c.semester) nums.add(c.semester)
-      }
+      if (role === 'student' && (!c.enrolled || c.semester_info?.is_active === false)) continue
+      if (c.semester) nums.add(c.semester)
     }
     return Array.from(nums).sort((a, b) => a - b)
-  }, [academicSemesters, courses, yearFilter])
+  }, [academicSemesters, courses, role])
+
+  const enrolledCount = useMemo(
+    () => courses.filter((c) => c.enrolled && c.semester_info?.is_active !== false).length,
+    [courses]
+  )
 
   const filteredCourses = useMemo(() => {
     let result = courses
 
-    if (role === 'student' && scopeFilter === 'enrolled') {
-      result = result.filter((c) => c.enrolled)
-    }
-
-    if (yearFilter) {
-      result = result.filter((c) => c.academic_year === Number(yearFilter))
+    if (role === 'student') {
+      result = result.filter((c) => c.enrolled && c.semester_info?.is_active !== false)
     }
 
     if (semesterFilter) {
@@ -324,19 +312,12 @@ function CoursesCatalogContent() {
       result = result.filter((c) => c.category === category)
     }
 
-    if (level) {
-      result = result.filter((c) => c.level === level)
-    }
-
     return result
-  }, [role, scopeFilter, yearFilter, semesterFilter, search, category, level, courses])
+  }, [role, semesterFilter, search, category, courses])
 
   const openCourseModal = () => {
     if (academicLevels.length > 0) {
-      const preferredLvl =
-        (yearFilter
-          ? academicLevels.find((l) => l.level_number === Number(yearFilter))
-          : undefined) || academicLevels[0]
+      const preferredLvl = academicLevels[0]
       setSelectedLevelId(preferredLvl.id)
       setNewAcademicYear(preferredLvl.level_number)
       const firstSem =
@@ -347,8 +328,6 @@ function CoursesCatalogContent() {
           : undefined) || academicSemesters.find((s) => s.level_id === preferredLvl.id)
       setSelectedSemesterId(firstSem?.id || '')
       setNewSemester(firstSem?.semester_number || 1)
-    } else if (yearFilter) {
-      setNewAcademicYear(Number(yearFilter))
     }
     setModalError(null)
     setIsModalOpen(true)
@@ -372,7 +351,6 @@ function CoursesCatalogContent() {
         code: newCode.trim() || null,
         description: newDescription.trim(),
         category: newCategory.trim() || null,
-        level: newLevel,
         department: newDepartment.trim() || null,
         semester_id: chosenSem?.id ?? null,
         academic_year: chosenLvl?.level_number ?? Number(newAcademicYear),
@@ -446,37 +424,8 @@ function CoursesCatalogContent() {
         )}
       </div>
 
-      {/* Compact Year & Semester Filter Bar */}
+      {/* Compact Semester Filter Bar */}
       <div className="flex flex-wrap items-center gap-3 p-3.5 rounded-xl bg-[var(--bg-secondary)]/60 border border-[var(--blue-border)]/30">
-        {role === 'student' && (
-          <select
-            aria-label="Course view scope"
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value as 'all' | 'enrolled')}
-            className="bg-[var(--bg-primary)]/70 border border-[var(--blue-border)]/40 rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-[var(--blue-border)]"
-          >
-            <option value="all">All Catalog Courses</option>
-            <option value="enrolled">My Enrolled Courses Only</option>
-          </select>
-        )}
-
-        <select
-          aria-label="Filter by academic year"
-          value={yearFilter}
-          onChange={(e) => {
-            setYearFilter(e.target.value)
-            setSemesterFilter('')
-          }}
-          className="bg-[var(--bg-primary)]/70 border border-[var(--blue-border)]/40 rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-[var(--blue-border)]"
-        >
-          <option value="">All Academic Years</option>
-          {academicLevels.map((lvl) => (
-            <option key={lvl.id} value={String(lvl.level_number)}>
-              {lvl.name} (Year {lvl.level_number})
-            </option>
-          ))}
-        </select>
-
         <select
           aria-label="Filter by semester"
           value={semesterFilter}
@@ -501,12 +450,34 @@ function CoursesCatalogContent() {
         setSearch={setSearch}
         category={category}
         setCategory={setCategory}
-        level={level}
-        setLevel={setLevel}
         categories={categories}
       />
 
-      <CourseGrid courses={filteredCourses} loading={loading} />
+      {!loading && role === 'student' && enrolledCount === 0 ? (
+        <div className="lms-card p-8 sm:p-12 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[var(--blue-glow)]/10 border border-[var(--blue-border)]/40 flex items-center justify-center mx-auto">
+            <BookOpen className="w-7 h-7 text-[var(--blue-glow)]" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <h2 className="text-lg font-bold text-white">You are not enrolled in any courses yet</h2>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Please go to <strong>My Semester</strong> to enroll in your courses first so they appear here.
+            </p>
+            <p dir="rtl" className="text-xs text-slate-300 leading-relaxed pt-1">
+              أنت غير مسجل في أي مواد حالياً. يرجى الدخول إلى صفحة <strong>My Semester</strong> لتسجيل موادك أولاً حتى تظهر لك هنا.
+            </p>
+          </div>
+          <Link
+            href="/my-semester"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--red-action)] hover:bg-[var(--red-action)]/90 text-white text-xs font-bold shadow-[0_0_15px_rgba(255,40,40,0.3)] transition"
+          >
+            <span>Enroll in My Semester</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+      ) : (
+        <CourseGrid courses={filteredCourses} loading={loading} />
+      )}
 
       {/* Create Course Modal (Teacher / Admin) */}
       <Modal
@@ -592,28 +563,13 @@ function CoursesCatalogContent() {
               onChange={(e) => setNewCategory(e.target.value)}
             />
 
-            <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
-                Difficulty Level
-              </label>
-              <select
-                value={newLevel}
-                onChange={(e) => setNewLevel(e.target.value as CourseLevel)}
-                className="w-full bg-[var(--bg-primary)]/40 backdrop-blur-md border border-[var(--blue-border)]/40 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
-              >
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-              </select>
-            </div>
+            <Input
+              label="Department"
+              placeholder="e.g. Computer Science"
+              value={newDepartment}
+              onChange={(e) => setNewDepartment(e.target.value)}
+            />
           </div>
-
-          <Input
-            label="Department"
-            placeholder="e.g. Computer Science"
-            value={newDepartment}
-            onChange={(e) => setNewDepartment(e.target.value)}
-          />
 
           <Input
             label="Banner Image URL (Optional)"
@@ -659,13 +615,5 @@ function CoursesCatalogContent() {
         </form>
       </Modal>
     </div>
-  )
-}
-
-export default function CoursesPage() {
-  return (
-    <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-      <CoursesCatalogContent />
-    </Suspense>
   )
 }

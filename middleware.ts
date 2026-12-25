@@ -71,7 +71,15 @@ export async function middleware(request: NextRequest) {
       return supabaseResponse
     }
 
+    const nextTarget =
+      pathname === '/chat' && request.nextUrl.search
+        ? `${pathname}${request.nextUrl.search}`
+        : null
     url.pathname = '/login'
+    url.search = ''
+    if (nextTarget) {
+      url.searchParams.set('next', nextTarget)
+    }
     return redirectPreservingCookies(url, supabaseResponse)
   }
 

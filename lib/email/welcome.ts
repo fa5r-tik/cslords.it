@@ -90,26 +90,20 @@ export function buildWelcomeRegistrationEmailContent(
 
   const ctaUrl = isVerified ? `${safeOrigin}/home` : `${safeOrigin}/pending-verification`
   const safeCtaUrlHtml = escapeHtml(ctaUrl)
+  const enrollUrl = `${safeOrigin}/my-semester`
+  const safeEnrollUrlHtml = escapeHtml(enrollUrl)
 
   const subject = isVerified
     ? 'Welcome to CS Lords — Account Registered Successfully'
     : 'CS Lords — Account Registered (Pending Verification)'
 
   const headingEn = isVerified
-    ? `Welcome to CS Lords, ${safeNameHtml}`
-    : `Registration Received, ${safeNameHtml}`
+    ? 'Welcome to CS Lords 👑'
+    : 'Registration Received 👑'
 
   const bodyEn = isVerified
-    ? 'Your ACU Microsoft account has been registered and verified on CS Lords successfully. You now have access to your semester courses, materials, schedules, and announcements.'
-    : 'Your ACU Microsoft account has been registered on CS Lords successfully. Your account is currently pending academic classification and administrator review before full access is enabled.'
-
-  const headingAr = isVerified
-    ? `أهلاً بك في CS Lords، ${safeNameHtml}`
-    : `تم استلام تسجيلك بنجاح، ${safeNameHtml}`
-
-  const bodyAr = isVerified
-    ? 'تم تسجيل حسابك الجامعي عبر Microsoft وتفعيله بنجاح في منصة CS Lords. يمكنك الآن الدخول إلى كورساتك والمواد الدراسية والجدول والإعلانات.'
-    : 'تم تسجيل حسابك بنجاح عبر حساب Microsoft الجامعي في منصة CS Lords، وهو حالياً قيد المراجعة والتصنيف الأكاديمي من قِبل الإدارة لتفعيل الصلاحيات.'
+    ? 'Your account has been successfully registered and verified.<br /><br />You can now access your courses, materials, and all CS Lords features.'
+    : 'Your ACU Microsoft account has been registered on CS Lords successfully.<br /><br />Your account is currently pending academic classification and administrator review before full access is enabled.'
 
   const ctaLabel = isVerified ? 'Go to CS Lords →' : 'Check Verification Status →'
 
@@ -118,6 +112,8 @@ export function buildWelcomeRegistrationEmailContent(
   if (safeClassificationHtml) detailsParts.push(safeClassificationHtml)
   const detailsLine = detailsParts.join(' &middot; ')
   const ctaHtmlLabel = escapeHtml(ctaLabel)
+  const bannerUrl =
+    'https://user85218.na.imgto.link/public/20261225/8495df32c28bcec0dca47354-banner-email.avif?__imgto_raw=1'
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -130,19 +126,19 @@ export function buildWelcomeRegistrationEmailContent(
   <table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:100%; margin:0 auto;">
     <tr>
       <td style="padding:0;">
-        <img src="https://user85218.na.imgto.link/public/20261225/8495df32c28bcec0dca47354-banner-email.avif?__imgto_raw=1" width="600" alt="CS Lords" style="display:block; width:100%; height:auto; border:0; border-radius:12px;" />
+        <img src="${bannerUrl}" width="600" alt="CS Lords" style="display:block; width:100%; height:auto; border:0; border-radius:12px;" />
       </td>
     </tr>
     <tr>
-      <td style="padding:28px 24px 16px;">
-        <h1 style="margin:0 0 12px; font-size:22px; font-weight:800; line-height:1.3; color:#111827;">
+      <td style="padding:28px 24px 20px;">
+        <h1 style="margin:0 0 14px; font-size:24px; font-weight:800; line-height:1.3; color:#111827;">
           ${headingEn}
         </h1>
-        <p style="margin:0 0 12px; font-size:15px; line-height:1.6; color:#374151;">
-          ${bodyEn}
+        <p style="margin:0 0 12px; font-size:15px; line-height:1.6; color:#111827;">
+          Hi <strong>${safeNameHtml}</strong>,
         </p>
-        <p dir="rtl" style="margin:0 0 18px; font-size:14px; line-height:1.7; color:#374151; text-align:right;">
-          ${headingAr} — ${bodyAr}
+        <p style="margin:0 0 20px; font-size:15px; line-height:1.6; color:#374151;">
+          ${bodyEn}
         </p>
 
         <table role="presentation" cellpadding="0" cellspacing="0" border="0">
@@ -155,13 +151,47 @@ export function buildWelcomeRegistrationEmailContent(
           </tr>
         </table>
 
-        <p style="margin:20px 0 0; font-size:12px; line-height:1.5; color:#6b7280;">
+        ${
+          isVerified
+            ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 0; border-top:1px solid #e5e7eb;">
+          <tr>
+            <td style="padding:20px 0 0;">
+              <h2 style="margin:0 0 8px; font-size:17px; font-weight:700; color:#111827;">
+                Next Step: Enroll in Your Semester Courses
+              </h2>
+              <p style="margin:0 0 14px; font-size:14px; line-height:1.6; color:#4b5563;">
+                Choose your current semester courses or register courses from other academic years directly from your semester page.
+              </p>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td bgcolor="#1e40af" style="border-radius:8px; padding:11px 22px;">
+                    <a href="${safeEnrollUrlHtml}" style="color:#ffffff; font-size:14px; font-weight:bold; text-decoration:none; display:inline-block;">
+                      Enroll in Your Courses &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>`
+            : ''
+        }
+
+        <p style="margin:26px 0 4px; font-size:14px; font-weight:700; color:#111827;">
+          CS Lords Team
+        </p>
+        <p style="margin:0 0 16px; font-size:13px;">
+          <a href="https://cslords.it/team" style="color:#2563eb; text-decoration:none;">https://cslords.it/team</a>
+        </p>
+
+        <p style="margin:0; font-size:12px; line-height:1.5; color:#6b7280;">
           ${detailsLine}
         </p>
-        <p style="margin:8px 0 0; font-size:12px; line-height:1.5; color:#6b7280;">
-          CS Lords Platform &middot; Faculty of Computer Science &middot; ACU &middot;
-          <a href="${escapeHtml(safeOrigin)}" style="color:#2563eb; text-decoration:none;">${escapeHtml(safeOrigin.replace(/^https?:\/\//, ''))}</a>
-        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:8px 0 0;">
+        <img src="${bannerUrl}" width="600" alt="CS Lords" style="display:block; width:100%; height:auto; border:0; border-radius:12px;" />
       </td>
     </tr>
   </table>
@@ -169,20 +199,23 @@ export function buildWelcomeRegistrationEmailContent(
 </html>`
 
   const text = [
-    `Welcome to CS Lords, ${rawName}`,
+    'Welcome to CS Lords 👑',
+    '',
+    `Hi ${rawName},`,
     '',
     isVerified
-      ? 'Your ACU Microsoft account has been registered and verified on CS Lords successfully.'
+      ? 'Your account has been successfully registered and verified.\nYou can now access your courses, materials, and all CS Lords features.'
       : 'Your ACU Microsoft account has been registered on CS Lords successfully and is pending administrator review.',
+    '',
+    `Go to CS Lords: ${ctaUrl}`,
+    isVerified ? `Enroll in Your Semester Courses: ${enrollUrl}` : null,
     '',
     `Account Email: ${sanitizeSingleLine(params.toEmail)}`,
     params.studentId ? `Student ID: ${sanitizeSingleLine(params.studentId)}` : null,
     classificationText ? `Classification: ${classificationText}` : null,
-    `Open CS Lords: ${ctaUrl}`,
     '',
-    isVerified
-      ? 'تم تسجيل وتفعيل حسابك الجامعي بنجاح في منصة CS Lords.'
-      : 'تم تسجيل حسابك في منصة CS Lords بنجاح وهو حالياً قيد المراجعة والتصنيف الأكاديمي.',
+    'CS Lords Team',
+    'https://cslords.it/team',
   ]
     .filter((line) => line !== null)
     .join('\n')

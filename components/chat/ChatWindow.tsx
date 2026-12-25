@@ -10,16 +10,19 @@ import {
 import { ChatInput, type MentionCandidate, type ReplyMessageInfo } from './ChatInput'
 import { TypingIndicator } from './TypingIndicator'
 import type { ChatRoom } from './ChatSidebar'
-import { ArrowLeft, Globe, GraduationCap, Loader2, MessageCircle } from 'lucide-react'
+import { ArrowLeft, Globe, GraduationCap, MessageCircle } from 'lucide-react'
 
 interface CurrentUser {
   id: string
   role: string
   full_name: string | null
+  avatar_url?: string | null
+  academic_year?: number | null
 }
 
 interface ChatWindowProps {
   room: ChatRoom | null
+  initialMessageId?: string | null
   currentUser: CurrentUser | null
   onBack?: () => void
 }
@@ -55,7 +58,7 @@ const MESSAGE_SELECT = `
   )
 `
 
-export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
+export function ChatWindow({ room, initialMessageId, currentUser, onBack }: ChatWindowProps) {
   const [messages, setMessages] = useState<ChatMessageData[]>([])
   const [loading, setLoading] = useState(false)
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({})
@@ -63,8 +66,10 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
   const [replyToMessage, setReplyToMessage] = useState<ChatMessageData | null>(null)
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
   const [extraReplyMap, setExtraReplyMap] = useState<Record<string, ChatMessageData>>({})
+  const [directoryUsers, setDirectoryUsers] = useState<MentionCandidate[]>([])
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const messagesCacheRef = useRef<Record<string, ChatMessageData[]>>({})
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
 
@@ -72,16 +77,43 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
     messagesEndRef.current?.scrollIntoView({ behavior })
   }, [])
 
+  // Preload verified users once so @mention autocomplete opens in 0ms
+  useEffect(() => {
+    if (!currentUser?.id) return
+    let active = true
+    const params = new URLSearchParams({ limit: '60' })
+    if (room?.id) params.set('roomId', room.id)
+
+    fetch(`/api/chat/mention-users?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { users?: MentionCandidate[] } | null) => {
+        if (active && data?.users) {
+          setDirectoryUsers(data.users)
+        }
+      })
+      .catch(() => {
+        // Non-fatal; ChatInput still falls back to on-demand search
+      })
+
+    return () => {
+      active = false
+    }
+  }, [currentUser?.id, room?.id])
+
   useEffect(() => {
     if (!room) return
 
     const roomId = room.id
+    const cached = messagesCacheRef.current[roomId]
 
-    setMessages([])
-    setLoading(true)
+    setMessages(cached ?? [])
+    setLoading(!cached)
     setTypingUsers({})
     setEditingMessage(null)
     setReplyToMessage(null)
+    if (cached) {
+      setTimeout(() => scrollToBottom('instant'), 20)
+    }
 
     let mounted = true
 
@@ -102,8 +134,22 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
           ...m,
           profile: Array.isArray(m.profile) ? m.profile[0] : m.profile,
         })) as ChatMessageData[]
+        messagesCacheRef.current[roomId] = shaped
         setMessages(shaped)
-        setTimeout(() => scrollToBottom('instant'), 50)
+        setTimeout(() => {
+          if (initialMessageId && shaped.some((m) => m.id === initialMessageId)) {
+            const el = document.getElementById(`chat-msg-${initialMessageId}`)
+            if (el) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              setHighlightedMessageId(initialMessageId)
+              setTimeout(() => {
+                setHighlightedMessageId((curr) => (curr === initialMessageId ? null : curr))
+              }, 2500)
+              return
+            }
+          }
+          scrollToBottom(cached ? 'smooth' : 'instant')
+        }, 40)
       }
       setLoading(false)
     }
@@ -126,10 +172,11 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
           filter: `room_id=eq.${roomId}`,
         },
         async (payload) => {
+          const newId = payload.new.id as string
           const { data } = await supabase
             .from('chat_messages')
             .select(MESSAGE_SELECT)
-            .eq('id', payload.new.id)
+            .eq('id', newId)
             .single()
 
           if (data && mounted) {
@@ -139,8 +186,13 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
                 ? (data as any).profile[0]
                 : (data as any).profile,
             } as ChatMessageData
-            setMessages((prev) => [...prev, shaped])
-            setTimeout(() => scrollToBottom(), 50)
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === shaped.id)) return prev
+              const next = [...prev, shaped]
+              messagesCacheRef.current[roomId] = next
+              return next
+            })
+            setTimeout(() => scrollToBottom(), 40)
           }
         }
       )
@@ -242,10 +294,31 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
     fetchMissing()
   }, [messages, room?.id, extraReplyMap])
 
-  // Send message with optional reply_to_message_id and trigger mention email notifications
+  // Optimistic message send + mention email/in-app notification trigger
   const handleSend = useCallback(
     async (content: string, replyToMessageId?: string, mentionedUserIds?: string[]) => {
       if (!room || !currentUser) return
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const optimisticMsg: ChatMessageData = {
+        id: optimisticId,
+        room_id: room.id,
+        user_id: currentUser.id,
+        content,
+        is_deleted: false,
+        edited_at: null,
+        reply_to_message_id: replyToMessageId || null,
+        created_at: new Date().toISOString(),
+        profile: {
+          full_name: currentUser.full_name,
+          avatar_url: currentUser.avatar_url ?? null,
+          role: currentUser.role,
+          academic_year: currentUser.academic_year ?? null,
+        },
+      }
+
+      setMessages((prev) => [...prev, optimisticMsg])
+      setTimeout(() => scrollToBottom(), 10)
+
       const { data: inserted, error } = await supabase
         .from('chat_messages')
         .insert({
@@ -254,20 +327,35 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
           content,
           reply_to_message_id: replyToMessageId || null,
         })
-        .select('id')
+        .select(MESSAGE_SELECT)
         .single()
 
-      if (error) {
+      if (error || !inserted) {
         console.error('Error sending message:', error)
+        setMessages((prev) => prev.filter((m) => m.id !== optimisticId))
         return
       }
 
-      if (inserted?.id && ((mentionedUserIds && mentionedUserIds.length > 0) || content.includes('@'))) {
+      const shaped = {
+        ...(inserted as any),
+        profile: Array.isArray((inserted as any).profile)
+          ? (inserted as any).profile[0]
+          : (inserted as any).profile,
+      } as ChatMessageData
+
+      setMessages((prev) => {
+        const withoutOptimistic = prev.filter((m) => m.id !== optimisticId && m.id !== shaped.id)
+        const next = [...withoutOptimistic, shaped]
+        messagesCacheRef.current[room.id] = next
+        return next
+      })
+
+      if (shaped.id && ((mentionedUserIds && mentionedUserIds.length > 0) || content.includes('@'))) {
         void fetch('/api/chat/mentions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            messageId: inserted.id,
+            messageId: shaped.id,
             roomId: room.id,
             mentionedUserIds: mentionedUserIds || [],
           }),
@@ -276,7 +364,7 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
         })
       }
     },
-    [room, currentUser]
+    [room, currentUser, scrollToBottom]
   )
 
   // Soft delete message
@@ -452,8 +540,20 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4 py-3 sm:py-4 space-y-3 min-h-0">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 text-[var(--blue-glow)] animate-spin" />
+          <div className="space-y-4 py-4 animate-pulse">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className={`flex items-end gap-2 ${i % 2 === 1 ? 'flex-row-reverse' : 'flex-row'}`}
+              >
+                <div className="w-7 h-7 rounded-full bg-white/10 shrink-0" />
+                <div
+                  className={`h-11 rounded-2xl bg-white/10 ${
+                    i % 2 === 0 ? 'w-56 sm:w-72' : 'w-44 sm:w-60'
+                  }`}
+                />
+              </div>
+            ))}
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -493,6 +593,7 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
         key={`${room.id}:${editingMessage?.id ?? 'compose'}`}
         roomId={room.id}
         roomParticipants={roomParticipants}
+        directoryUsers={directoryUsers}
         onSend={handleSend}
         onTyping={handleTyping}
         disabled={!currentUser}
