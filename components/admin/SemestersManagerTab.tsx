@@ -12,6 +12,7 @@ import {
   createSemesterAction,
   updateSemesterAction,
   toggleSemesterModeAction,
+  toggleSemesterActiveAction,
   deleteSemesterAction,
 } from '@/app/(app)/admin/semesterActions'
 import {
@@ -24,6 +25,8 @@ import {
   ToggleLeft,
   ToggleRight,
   BookOpen,
+  Eye,
+  EyeOff,
 } from 'lucide-react'
 
 interface Level {
@@ -38,6 +41,7 @@ interface Semester {
   name: string
   semester_number: number
   enrollment_mode: EnrollmentMode
+  is_active?: boolean
   created_at: string
   level?: Level | null
   courseCount?: number
@@ -71,6 +75,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
   const [nameInput, setNameInput] = useState('Semester 1')
   const [numberInput, setNumberInput] = useState<number>(1)
   const [modeInput, setModeInput] = useState<EnrollmentMode>('Automatic')
+  const [isActiveInput, setIsActiveInput] = useState<boolean>(true)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -143,6 +148,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
     setNameInput('Semester 1')
     setNumberInput(1)
     setModeInput('Automatic')
+    setIsActiveInput(true)
     if (levels.length > 0) setLevelIdInput(levels[0].id)
     setFormError(null)
     setIsModalOpen(true)
@@ -153,6 +159,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
     setNameInput(sem.name)
     setNumberInput(sem.semester_number)
     setModeInput(sem.enrollment_mode)
+    setIsActiveInput(sem.is_active !== false)
     setLevelIdInput(sem.level_id)
     setFormError(null)
     setIsModalOpen(true)
@@ -173,6 +180,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
       name: nameInput.trim(),
       semester_number: Number(numberInput),
       enrollment_mode: modeInput,
+      is_active: isActiveInput,
     }
 
     try {
@@ -202,6 +210,22 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
       await onSemestersChange?.()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to toggle mode.'
+      showToast('error', msg)
+    }
+  }
+
+  const handleToggleActive = async (sem: Semester) => {
+    const nextActive = sem.is_active === false
+    try {
+      await toggleSemesterActiveAction(sem.id, nextActive)
+      showToast(
+        'success',
+        `${sem.level?.name || ''} — ${sem.name} is now ${nextActive ? 'Active (Visible)' : 'Inactive (Hidden)'}`
+      )
+      await loadData()
+      await onSemestersChange?.()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update semester status.'
       showToast('error', msg)
     }
   }
@@ -312,6 +336,23 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
                     )}
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(sem)}
+                    className="inline-flex items-center gap-1.5 focus:outline-none cursor-pointer"
+                    title="Click to show or hide semester"
+                  >
+                    {sem.is_active !== false ? (
+                      <span className="text-sky-300 font-semibold flex items-center gap-1 bg-sky-500/10 hover:bg-sky-500/20 px-2.5 py-1 rounded-full border border-sky-500/30 text-xs transition">
+                        <Eye className="w-3.5 h-3.5 text-sky-400" /> Active
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 font-semibold flex items-center gap-1 bg-slate-800/70 hover:bg-slate-800 px-2.5 py-1 rounded-full border border-slate-700 text-xs transition">
+                        <EyeOff className="w-3.5 h-3.5 text-slate-400" /> Inactive
+                      </span>
+                    )}
+                  </button>
+
                   <span className="inline-flex items-center gap-1 text-slate-300 font-medium">
                     <BookOpen className="w-3.5 h-3.5 text-[var(--blue-glow)]" />{' '}
                     {formatCourseCount(sem.courseCount || 0)}
@@ -329,6 +370,7 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
                   <tr>
                     <th className="p-4">Academic Level</th>
                     <th className="p-4">Semester</th>
+                    <th className="p-4 text-center">Status</th>
                     <th className="p-4 text-center">Enrollment Mode</th>
                     <th className="p-4 text-center">Assigned Courses</th>
                     <th className="p-4 text-right">Actions</th>
@@ -342,6 +384,24 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
                       </td>
                       <td className="p-4 font-medium text-slate-200 whitespace-nowrap">
                         {formatSemesterLabel(sem)}
+                      </td>
+                      <td className="p-4 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(sem)}
+                          className="inline-flex items-center gap-1.5 focus:outline-none cursor-pointer"
+                          title="Click to show or hide semester for students"
+                        >
+                          {sem.is_active !== false ? (
+                            <span className="text-sky-300 font-semibold inline-flex items-center gap-1.5 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-1 rounded-full border border-sky-500/30 text-xs transition">
+                              <Eye className="w-3.5 h-3.5 text-sky-400" /> Active
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 font-semibold inline-flex items-center gap-1.5 bg-slate-800/70 hover:bg-slate-800 px-3 py-1 rounded-full border border-slate-700 text-xs transition">
+                              <EyeOff className="w-3.5 h-3.5 text-slate-400" /> Inactive
+                            </span>
+                          )}
+                        </button>
                       </td>
                       <td className="p-4 text-center whitespace-nowrap">
                         <button
@@ -472,6 +532,21 @@ export function SemestersManagerTab({ onSemestersChange }: SemestersManagerTabPr
               </select>
             </div>
           </div>
+
+          <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--bg-primary)]/50 border border-slate-700/80 cursor-pointer">
+            <div>
+              <span className="text-xs font-bold text-white block">Active Semester</span>
+              <span className="text-[11px] text-slate-400">
+                When disabled, this semester and its courses are hidden from students.
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={isActiveInput}
+              onChange={(e) => setIsActiveInput(e.target.checked)}
+              className="w-4 h-4 accent-[var(--blue-glow)] cursor-pointer"
+            />
+          </label>
         </form>
       </Modal>
     </div>

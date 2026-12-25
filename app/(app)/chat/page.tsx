@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { ChatSidebar, type ChatRoom } from '@/components/chat/ChatSidebar'
 import { ChatWindow } from '@/components/chat/ChatWindow'
@@ -9,16 +10,20 @@ interface CurrentUser {
   id: string
   role: string
   full_name: string | null
+  avatar_url: string | null
   level_id: string | null
   academic_year: number | null
 }
 
-export default function ChatPage() {
+function ChatPageInner() {
   const [rooms, setRooms] = useState<ChatRoom[]>([])
   const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [loading, setLoading] = useState(true)
   const [mobileView, setMobileView] = useState<'rooms' | 'chat'>('rooms')
+  const searchParams = useSearchParams()
+  const requestedRoomId = searchParams.get('room')
+  const requestedMessageId = searchParams.get('msg')
   const supabase = createClient()
 
   useEffect(() => {
@@ -28,36 +33,39 @@ export default function ChatPage() {
       } = await supabase.auth.getUser()
       if (!user) return
 
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('full_name, role, level_id, academic_year')
-        .eq('id', user.id)
-        .single()
+      const [{ data: profile }, { data: roomsData }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('full_name, avatar_url, role, level_id, academic_year')
+          .eq('id', user.id)
+          .single(),
+        supabase
+          .from('chat_rooms')
+          .select('*')
+          .eq('is_active', true)
+          .order('created_at', { ascending: true }),
+      ])
 
       if (profile) {
         setCurrentUser({
           id: user.id,
           role: profile.role,
           full_name: profile.full_name,
+          avatar_url: profile.avatar_url,
           level_id: profile.level_id,
           academic_year: profile.academic_year,
         })
       }
 
-      const { data: roomsData } = await supabase
-        .from('chat_rooms')
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: true })
-
       if (roomsData) {
         setRooms(roomsData as ChatRoom[])
-        const requestedRoomId =
-          typeof window !== 'undefined'
+        const urlRoomId =
+          requestedRoomId ||
+          (typeof window !== 'undefined'
             ? new URLSearchParams(window.location.search).get('room')
-            : null
-        const requestedRoom = requestedRoomId
-          ? roomsData.find((r) => r.id === requestedRoomId)
+            : null)
+        const requestedRoom = urlRoomId
+          ? roomsData.find((r) => r.id === urlRoomId)
           : null
         const globalRoom = roomsData.find((r) => r.type === 'global')
         const initialRoom = requestedRoom || globalRoom || roomsData[0]
@@ -73,7 +81,11 @@ export default function ChatPage() {
     }
 
     init()
-  }, [supabase])
+  }, [supabase, requestedRoomId])
+
+  // Also switch rooms immediately if ?room= changes while already on /chat
+  const effectiveActiveRoom =
+    (requestedRoomId && rooms.find((r) => r.id === requestedRoomId)) || activeRoom
 
   const handleSelectRoom = (room: ChatRoom) => {
     setActiveRoom(room)
@@ -137,7 +149,7 @@ export default function ChatPage() {
       >
         <ChatSidebar
           rooms={rooms}
-          activeRoomId={activeRoom?.id ?? null}
+          activeRoomId={effectiveActiveRoom?.id ?? null}
           onSelectRoom={handleSelectRoom}
           userLevelId={currentUser?.level_id ?? null}
           userRole={currentUser?.role ?? null}
@@ -156,13 +168,16 @@ export default function ChatPage() {
         `}
       >
         <ChatWindow
-          room={activeRoom}
+          room={effectiveActiveRoom}
+          initialMessageId={requestedMessageId}
           currentUser={
             currentUser
               ? {
                   id: currentUser.id,
                   role: currentUser.role,
                   full_name: currentUser.full_name,
+                  avatar_url: currentUser.avatar_url,
+                  academic_year: currentUser.academic_year,
                 }
               : null
           }
@@ -170,5 +185,22 @@ export default function ChatPage() {
         />
       </div>
     </div>
+  )
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          className="fixed inset-x-0 bottom-0 flex items-center justify-center bg-[var(--bg-primary)]/80 z-10"
+          style={{ top: '64px' }}
+        >
+          <p className="text-sm text-[var(--text-secondary)]">Loading chat...</p>
+        </div>
+      }
+    >
+      <ChatPageInner />
+    </Suspense>
   )
 }

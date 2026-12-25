@@ -23,6 +23,7 @@ export interface ReplyMessageInfo {
 interface ChatInputProps {
   roomId?: string
   roomParticipants?: MentionCandidate[]
+  directoryUsers?: MentionCandidate[]
   onSend: (
     content: string,
     replyToMessageId?: string,
@@ -48,6 +49,7 @@ const MAX_LENGTH = 2000
 export function ChatInput({
   roomId,
   roomParticipants = [],
+  directoryUsers = [],
   onSend,
   onTyping,
   disabled,
@@ -103,9 +105,35 @@ export function ChatInput({
     el.style.height = Math.min(el.scrollHeight, 120) + 'px'
   }, [value])
 
-  // Fetch matching users whenever @mention query is active
+  const visibleMentionCandidates = (() => {
+    if (!mentionQuery || isEditMode || disabled) return []
+    const q = mentionQuery.query.trim().toLowerCase()
+    const matches = (u: MentionCandidate) => {
+      if (!q) return true
+      const nameMatch = (u.full_name || '').toLowerCase().includes(q)
+      const idMatch = (u.student_id || '').toLowerCase().includes(q)
+      return nameMatch || idMatch
+    }
+    const merged = new Map<string, MentionCandidate>()
+    for (const u of roomParticipants) {
+      if (matches(u)) merged.set(u.id, u)
+    }
+    for (const u of directoryUsers) {
+      if (!merged.has(u.id) && matches(u)) merged.set(u.id, u)
+    }
+    for (const u of mentionCandidates) {
+      if (!merged.has(u.id) && matches(u)) merged.set(u.id, u)
+    }
+    return Array.from(merged.values()).slice(0, 8)
+  })()
+
+  // Only query the server when preloaded directory has fewer than 5 matches for a typed query
   useEffect(() => {
     if (!mentionQuery || isEditMode || disabled) {
+      return
+    }
+    const q = mentionQuery.query.trim()
+    if (directoryUsers.length > 0 && q.length < 2) {
       return
     }
 
@@ -113,7 +141,7 @@ export function ChatInput({
     const timer = setTimeout(async () => {
       setMentionLoading(true)
       try {
-        const params = new URLSearchParams({ q: mentionQuery.query })
+        const params = new URLSearchParams({ q })
         if (roomId) params.set('roomId', roomId)
         const res = await fetch(`/api/chat/mention-users?${params.toString()}`, {
           signal: controller.signal,
@@ -131,30 +159,13 @@ export function ChatInput({
       } finally {
         setMentionLoading(false)
       }
-    }, 150)
+    }, 70)
 
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [mentionQuery, roomId, isEditMode, disabled])
-
-  const visibleMentionCandidates = (() => {
-    if (!mentionQuery || isEditMode || disabled) return []
-    const q = mentionQuery.query.trim().toLowerCase()
-    const matchingRoomUsers = roomParticipants.filter((u) => {
-      if (!q) return true
-      const nameMatch = (u.full_name || '').toLowerCase().includes(q)
-      const idMatch = (u.student_id || '').toLowerCase().includes(q)
-      return nameMatch || idMatch
-    })
-    const merged = new Map<string, MentionCandidate>()
-    for (const u of matchingRoomUsers) merged.set(u.id, u)
-    for (const u of mentionCandidates) {
-      if (!merged.has(u.id)) merged.set(u.id, u)
-    }
-    return Array.from(merged.values()).slice(0, 8)
-  })()
+  }, [mentionQuery, roomId, isEditMode, disabled, directoryUsers.length])
 
   const detectMentionAtCursor = useCallback(
     (text: string, cursorPos: number | null) => {

@@ -12,38 +12,39 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const { data: callerProfile } = await supabase
-    .from('profiles')
-    .select('account_status')
-    .eq('id', user.id)
-    .maybeSingle()
+  const { searchParams } = new URL(request.url)
+  const rawQuery = (searchParams.get('q') || '').trim().slice(0, 60)
+  const roomId = (searchParams.get('roomId') || '').trim()
+  const rawLimit = Number(searchParams.get('limit') || '12')
+  const maxResults = Number.isFinite(rawLimit)
+    ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100)
+    : 12
+
+  const admin = createAdminClient()
+
+  const [{ data: callerProfile }, roomRes] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('account_status')
+      .eq('id', user.id)
+      .maybeSingle(),
+    roomId
+      ? admin.from('chat_rooms').select('level_id').eq('id', roomId).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
 
   if (callerProfile?.account_status !== 'verified') {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const { searchParams } = new URL(request.url)
-  const rawQuery = (searchParams.get('q') || '').trim().slice(0, 60)
-  const roomId = (searchParams.get('roomId') || '').trim()
-
-  const admin = createAdminClient()
-
-  let roomLevelId: string | null = null
-  if (roomId) {
-    const { data: room } = await admin
-      .from('chat_rooms')
-      .select('level_id')
-      .eq('id', roomId)
-      .maybeSingle()
-    roomLevelId = room?.level_id ?? null
-  }
+  const roomLevelId = roomRes.data?.level_id ?? null
 
   let query = admin
     .from('profiles')
     .select('id, full_name, student_id, avatar_url, role, academic_year, level_id')
     .eq('account_status', 'verified')
     .neq('id', user.id)
-    .limit(20)
+    .limit(maxResults)
 
   if (rawQuery) {
     // Escape LIKE wildcards and PostgREST filter punctuation so input is treated literally
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
       }
       return (a.full_name || '').localeCompare(b.full_name || '')
     })
-    .slice(0, 8)
+    .slice(0, maxResults)
     .map((u) => ({
       id: u.id,
       full_name: u.full_name,

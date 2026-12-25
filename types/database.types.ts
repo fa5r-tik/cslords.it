@@ -47,6 +47,7 @@ export type Database = {
           name: string
           semester_number: number
           enrollment_mode: EnrollmentMode
+          is_active: boolean
           created_at: string
         }
         Insert: {
@@ -55,6 +56,7 @@ export type Database = {
           name: string
           semester_number: number
           enrollment_mode?: EnrollmentMode
+          is_active?: boolean
           created_at?: string
         }
         Update: {
@@ -63,6 +65,7 @@ export type Database = {
           name?: string
           semester_number?: number
           enrollment_mode?: EnrollmentMode
+          is_active?: boolean
           created_at?: string
         }
         Relationships: [

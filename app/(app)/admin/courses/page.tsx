@@ -101,7 +101,6 @@ function AdminCoursesWorkspace() {
   const [semesterIdInput, setSemesterIdInput] = useState('')
   const [doctorIdInput, setDoctorIdInput] = useState('')
   const [categoryInput, setCategoryInput] = useState('Computer Science')
-  const [levelInput, setLevelInput] = useState<CourseLevel>('beginner')
   const [imageUrlInput, setImageUrlInput] = useState('')
   const [isActiveInput, setIsActiveInput] = useState(true)
   const [hasTutorialInput, setHasTutorialInput] = useState(false)
@@ -251,7 +250,6 @@ function AdminCoursesWorkspace() {
     setCodeInput('')
     setDescriptionInput('')
     setCategoryInput('Computer Science')
-    setLevelInput('beginner')
     setImageUrlInput('')
     setIsActiveInput(true)
     setHasTutorialInput(false)
@@ -286,7 +284,6 @@ function AdminCoursesWorkspace() {
     setCodeInput(c.code || '')
     setDescriptionInput(c.description || '')
     setCategoryInput(c.category || 'Computer Science')
-    setLevelInput(c.level || 'beginner')
     setImageUrlInput(c.image_url || c.thumbnail_url || '')
     setIsActiveInput(c.is_active)
     setHasTutorialInput(!!c.has_tutorial)
@@ -328,7 +325,7 @@ function AdminCoursesWorkspace() {
       doctor_id: doctorIdInput || null,
       teacher_id: doctorIdInput || null,
       category: categoryInput.trim() || null,
-      level: levelInput,
+      level: editingCourse?.level || ('beginner' as CourseLevel),
       image_url: imageUrlInput.trim() || null,
       thumbnail_url: imageUrlInput.trim() || null,
       is_active: isActiveInput,
@@ -812,29 +809,12 @@ function AdminCoursesWorkspace() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Input
-                  label="Category"
-                  placeholder="e.g. Computer Science"
-                  value={categoryInput}
-                  onChange={(e) => setCategoryInput(e.target.value)}
-                />
-
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
-                    Difficulty Level
-                  </label>
-                  <select
-                    value={levelInput}
-                    onChange={(e) => setLevelInput(e.target.value as CourseLevel)}
-                    className="w-full bg-[var(--bg-primary)] border border-slate-700/80 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-[var(--blue-border)]"
-                  >
-                    <option value="beginner">Beginner</option>
-                    <option value="intermediate">Intermediate</option>
-                    <option value="advanced">Advanced</option>
-                  </select>
-                </div>
-              </div>
+              <Input
+                label="Category"
+                placeholder="e.g. Computer Science"
+                value={categoryInput}
+                onChange={(e) => setCategoryInput(e.target.value)}
+              />
 
               <Input
                 label="Image URL (Optional)"
