@@ -321,15 +321,30 @@ function detectImageMime(bytes: Uint8Array): string | null {
   ) {
     return 'image/webp'
   }
+  // BMP: BM (legacy AD/Entra thumbnailPhoto fallback)
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return 'image/bmp'
+  }
 
   return null
 }
 
 type GraphPhotoFetchResult =
-  | { status: 'found'; dataUrl: string }
-  | { status: 'not_found' }
+  | { status: 'found'; dataUrl: string; source: string }
+  | { status: 'not_found'; errorCode?: string }
   | { status: 'unauthorized' }
-  | { status: 'error' }
+  | { status: 'error'; errorCode?: string }
+
+async function readGraphErrorCode(res: Response): Promise<string | undefined> {
+  try {
+    const contentType = res.headers.get('content-type') || ''
+    if (!contentType.includes('json')) return undefined
+    const body = (await res.json()) as { error?: { code?: unknown } }
+    return typeof body?.error?.code === 'string' ? body.error.code : undefined
+  } catch {
+    return undefined
+  }
+}
 
 async function tryFetchGraphPhotoEndpoint(
   endpoint: string,
@@ -345,69 +360,116 @@ async function tryFetchGraphPhotoEndpoint(
       return { status: 'unauthorized' }
     }
     if (res.status === 404) {
-      return { status: 'not_found' }
+      const errorCode = await readGraphErrorCode(res)
+      return { status: 'not_found', errorCode }
     }
     if (!res.ok) {
-      return { status: 'error' }
+      const errorCode = await readGraphErrorCode(res)
+      return { status: 'error', errorCode }
     }
 
     const contentLenHeader = res.headers.get('content-length')
     const declaredLength = contentLenHeader ? Number(contentLenHeader) : 0
     if (declaredLength > MAX_DATA_URL_IMAGE_BYTES) {
-      return { status: 'error' }
+      return { status: 'error', errorCode: 'payload_too_large' }
     }
 
     const arrayBuf = await res.arrayBuffer()
     if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_DATA_URL_IMAGE_BYTES) {
-      return { status: 'error' }
+      return { status: 'error', errorCode: 'payload_too_large' }
     }
 
     const bytes = new Uint8Array(arrayBuf)
     const mime = detectImageMime(bytes)
     if (!mime) {
-      return { status: 'error' }
+      return { status: 'error', errorCode: 'unsupported_image_format' }
     }
 
     return {
       status: 'found',
       dataUrl: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
+      source: endpoint.includes('/beta/') ? 'beta' : 'v1.0',
     }
   } catch {
-    return { status: 'error' }
+    return { status: 'error', errorCode: 'network_or_timeout' }
   }
 }
 
-async function fetchMicrosoftGraphPhotoDataUrl(token: string): Promise<GraphPhotoFetchResult> {
+async function fetchGraphVersionPhoto(
+  version: 'v1.0' | 'beta',
+  token: string
+): Promise<GraphPhotoFetchResult> {
+  const base = `https://graph.microsoft.com/${version}/me`
+
   // Fast path: 96x96 thumbnail (tiny JPEG, ~3-15 KB)
-  const primary = await tryFetchGraphPhotoEndpoint(
-    'https://graph.microsoft.com/v1.0/me/photos/96x96/$value',
-    token
-  )
+  const primary = await tryFetchGraphPhotoEndpoint(`${base}/photos/96x96/$value`, token)
   if (primary.status === 'found' || primary.status === 'unauthorized') {
     return primary
   }
 
-  // Fallback to default best-available Graph photo when 96x96 bucket does not exist
-  const fallback = await tryFetchGraphPhotoEndpoint(
-    'https://graph.microsoft.com/v1.0/me/photo/$value',
-    token
-  )
-  if (fallback.status !== 'error') {
+  // Fallback to default photo endpoint
+  const fallback = await tryFetchGraphPhotoEndpoint(`${base}/photo/$value`, token)
+  if (fallback.status === 'found' || fallback.status === 'unauthorized') {
     return fallback
   }
 
-  // If raw photo was too large (> 256 KB), try smaller standard thumbnail buckets
-  for (const size of ['120x120', '64x64', '48x48']) {
-    const sized = await tryFetchGraphPhotoEndpoint(
-      `https://graph.microsoft.com/v1.0/me/photos/${size}/$value`,
-      token
-    )
+  // Try standard thumbnail buckets if default raw photo was oversized or unavailable at 96x96
+  let hadError = primary.status === 'error' || fallback.status === 'error'
+  let lastErrorCode = fallback.errorCode ?? primary.errorCode
+
+  for (const size of ['120x120', '240x240', '64x64', '48x48']) {
+    const sized = await tryFetchGraphPhotoEndpoint(`${base}/photos/${size}/$value`, token)
     if (sized.status === 'found' || sized.status === 'unauthorized') {
       return sized
     }
+    if (sized.status === 'error') {
+      hadError = true
+      if (sized.errorCode) lastErrorCode = sized.errorCode
+    }
   }
 
-  return { status: 'error' }
+  if (fallback.status === 'not_found' && primary.status === 'not_found' && !hadError) {
+    return { status: 'not_found', errorCode: lastErrorCode }
+  }
+
+  return hadError
+    ? { status: 'error', errorCode: lastErrorCode }
+    : { status: 'not_found', errorCode: lastErrorCode }
+}
+
+async function fetchMicrosoftGraphPhotoDataUrl(token: string): Promise<GraphPhotoFetchResult> {
+  // 1. Microsoft Teams / Entra ID first (`beta` checks Entra ID & Teams/Exchange store)
+  const betaResult = await fetchGraphVersionPhoto('beta', token)
+  if (betaResult.status === 'found' || betaResult.status === 'unauthorized') {
+    if (betaResult.status === 'unauthorized') {
+      console.warn('[MicrosoftSync] Graph /beta photo lookup returned 401/403 unauthorized.')
+    }
+    return betaResult
+  }
+
+  // 2. Outlook / Exchange Online fallback (`v1.0`)
+  const v1Result = await fetchGraphVersionPhoto('v1.0', token)
+  if (v1Result.status === 'found' || v1Result.status === 'unauthorized') {
+    if (v1Result.status === 'unauthorized') {
+      console.warn(
+        `[MicrosoftSync] Graph /v1.0 photo lookup returned 401/403 unauthorized (beta=${betaResult.status}:${betaResult.errorCode ?? 'none'}).`
+      )
+    }
+    return v1Result
+  }
+
+  // Only report `not_found` (leaving empty / clearing stale avatar) when BOTH beta and v1.0 confirm no photo
+  if (betaResult.status === 'not_found' && v1Result.status === 'not_found') {
+    console.info(
+      `[MicrosoftSync] No photo found on Teams/Entra (/beta=${betaResult.errorCode ?? '404'}) or Outlook (/v1.0=${v1Result.errorCode ?? '404'}).`
+    )
+    return { status: 'not_found', errorCode: v1Result.errorCode ?? betaResult.errorCode }
+  }
+
+  console.warn(
+    `[MicrosoftSync] Graph photo fallback ended in error (beta=${betaResult.status}:${betaResult.errorCode ?? 'none'}, v1=${v1Result.status}:${v1Result.errorCode ?? 'none'}).`
+  )
+  return { status: 'error', errorCode: v1Result.errorCode ?? betaResult.errorCode }
 }
 
 export interface SyncMicrosoftProfileMediaResult {
@@ -445,17 +507,31 @@ export async function syncMicrosoftProfileMedia(params: {
     const [meOutcome, fetchedPhoto] = await Promise.all([
       (async () => {
         try {
-          const meRes = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName', {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(3500),
-          })
+          const meRes = await fetch(
+            'https://graph.microsoft.com/v1.0/me?$select=displayName,givenName,surname',
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              signal: AbortSignal.timeout(3500),
+            }
+          )
           if (meRes.status === 401 || meRes.status === 403) {
             return { expired: true, name: null as string | null }
           }
           if (meRes.ok) {
-            const meJson = (await meRes.json()) as { displayName?: unknown }
-            if (typeof meJson.displayName === 'string' && meJson.displayName.trim()) {
-              return { expired: false, name: meJson.displayName.trim().slice(0, 120) }
+            const meJson = (await meRes.json()) as {
+              displayName?: unknown
+              givenName?: unknown
+              surname?: unknown
+            }
+            const displayName =
+              typeof meJson.displayName === 'string' ? meJson.displayName.trim() : ''
+            const givenName =
+              typeof meJson.givenName === 'string' ? meJson.givenName.trim() : ''
+            const surname = typeof meJson.surname === 'string' ? meJson.surname.trim() : ''
+            const compositeName = [givenName, surname].filter(Boolean).join(' ').trim()
+            const chosenName = displayName || compositeName
+            if (chosenName) {
+              return { expired: false, name: chosenName.slice(0, 120) }
             }
           }
         } catch {
@@ -472,7 +548,15 @@ export async function syncMicrosoftProfileMedia(params: {
     photoResult = fetchedPhoto
     if (meOutcome.expired || fetchedPhoto.status === 'unauthorized') {
       tokenExpired = true
+    } else if (fetchedPhoto.status === 'error') {
+      console.warn(
+        `[MicrosoftSync] Graph photo lookup returned non-404 error (${fetchedPhoto.errorCode ?? 'unknown'}) for user ${params.userId}`
+      )
     }
+  } else {
+    console.info(
+      `[MicrosoftSync] No provider_token available for user ${params.userId}; synced name from OIDC claims only.`
+    )
   }
 
   // Update only safe presentation fields (`full_name` and Microsoft `avatar_url`), never roles or status
@@ -503,9 +587,16 @@ export async function syncMicrosoftProfileMedia(params: {
         .eq('id', params.userId)
       if (!updateErr) {
         updated = true
+      } else {
+        console.warn(
+          `[MicrosoftSync] Failed to update profile media for user ${params.userId} [${updateErr.code ?? 'unknown'}]: ${updateErr.message}`
+        )
       }
-    } catch {
-      // Non-fatal presentation update failure
+    } catch (err: unknown) {
+      console.warn(
+        `[MicrosoftSync] Exception updating profile media for user ${params.userId}:`,
+        err instanceof Error ? err.message : 'unknown'
+      )
     }
   }
 

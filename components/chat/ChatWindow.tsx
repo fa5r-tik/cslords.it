@@ -1,13 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import {
   ChatMessageBubble,
   type ChatMessageData,
   type QuotedMessageData,
 } from './ChatMessageBubble'
-import { ChatInput, type ReplyMessageInfo } from './ChatInput'
+import { ChatInput, type MentionCandidate, type ReplyMessageInfo } from './ChatInput'
 import { TypingIndicator } from './TypingIndicator'
 import type { ChatRoom } from './ChatSidebar'
 import { ArrowLeft, Globe, GraduationCap, Loader2, MessageCircle } from 'lucide-react'
@@ -242,17 +242,39 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
     fetchMissing()
   }, [messages, room?.id, extraReplyMap])
 
-  // Send message with optional reply_to_message_id
+  // Send message with optional reply_to_message_id and trigger mention email notifications
   const handleSend = useCallback(
-    async (content: string, replyToMessageId?: string) => {
+    async (content: string, replyToMessageId?: string, mentionedUserIds?: string[]) => {
       if (!room || !currentUser) return
-      const { error } = await supabase.from('chat_messages').insert({
-        room_id: room.id,
-        user_id: currentUser.id,
-        content,
-        reply_to_message_id: replyToMessageId || null,
-      })
-      if (error) console.error('Error sending message:', error)
+      const { data: inserted, error } = await supabase
+        .from('chat_messages')
+        .insert({
+          room_id: room.id,
+          user_id: currentUser.id,
+          content,
+          reply_to_message_id: replyToMessageId || null,
+        })
+        .select('id')
+        .single()
+
+      if (error) {
+        console.error('Error sending message:', error)
+        return
+      }
+
+      if (inserted?.id && ((mentionedUserIds && mentionedUserIds.length > 0) || content.includes('@'))) {
+        void fetch('/api/chat/mentions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messageId: inserted.id,
+            roomId: room.id,
+            mentionedUserIds: mentionedUserIds || [],
+          }),
+        }).catch((err) => {
+          console.warn('Mention notification request failed:', err)
+        })
+      }
     },
     [room, currentUser]
   )
@@ -342,6 +364,22 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
       is_deleted: target.is_deleted,
     }
   }
+
+  const roomParticipants = useMemo<MentionCandidate[]>(() => {
+    const map = new Map<string, MentionCandidate>()
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (!m.user_id || m.user_id === currentUser?.id || map.has(m.user_id) || !m.profile) continue
+      map.set(m.user_id, {
+        id: m.user_id,
+        full_name: m.profile.full_name,
+        avatar_url: m.profile.avatar_url,
+        role: m.profile.role,
+        academic_year: m.profile.academic_year,
+      })
+    }
+    return Array.from(map.values())
+  }, [messages, currentUser?.id])
 
   const typingNames = Object.values(typingUsers)
 
@@ -434,6 +472,7 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
               message={msg}
               isOwn={msg.user_id === currentUser?.id}
               isAdmin={currentUser?.role === 'admin'}
+              currentUserName={currentUser?.full_name ?? null}
               replyTargetMessage={getReplyTarget(msg.reply_to_message_id)}
               isHighlighted={highlightedMessageId === msg.id}
               onDelete={handleDelete}
@@ -451,6 +490,9 @@ export function ChatWindow({ room, currentUser, onBack }: ChatWindowProps) {
 
       {/* Input */}
       <ChatInput
+        key={`${room.id}:${editingMessage?.id ?? 'compose'}`}
+        roomId={room.id}
+        roomParticipants={roomParticipants}
         onSend={handleSend}
         onTyping={handleTyping}
         disabled={!currentUser}

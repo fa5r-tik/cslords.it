@@ -197,9 +197,17 @@ export default function CourseDiscussionsPage() {
               <div key={d.id} className="lms-card p-6 space-y-4">
                 <div className="flex items-start justify-between gap-4 border-b border-slate-700/60 pb-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
-                      {d.author?.full_name?.charAt(0) || 'U'}
-                    </div>
+                    {d.author?.avatar_url ? (
+                      <img
+                        src={d.author.avatar_url}
+                        alt={d.author.full_name || 'User'}
+                        className="w-8 h-8 rounded-full object-cover border border-[var(--blue-border)]/60 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white shrink-0">
+                        {d.author?.full_name?.charAt(0) || 'U'}
+                      </div>
+                    )}
                     <div>
                       <h3 className="text-base font-bold text-white">{d.title}</h3>
                       <p className="text-[10px] text-slate-400">
@@ -236,10 +244,23 @@ export default function CourseDiscussionsPage() {
                       className="p-3 rounded-lg bg-[var(--bg-primary)] border border-slate-700/40 text-xs space-y-1"
                     >
                       <div className="flex justify-between items-center text-[10px] text-slate-400">
-                        <span className="font-bold text-white">
-                          {r.author?.full_name || 'User'}
-                        </span>
-                        <span>{new Date(r.created_at).toLocaleTimeString()}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {r.author?.avatar_url ? (
+                            <img
+                              src={r.author.avatar_url}
+                              alt={r.author.full_name || 'User'}
+                              className="w-5 h-5 rounded-full object-cover border border-[var(--blue-border)]/50 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-5 h-5 rounded-full bg-[var(--blue-glow)]/20 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-[10px] text-white shrink-0">
+                              {r.author?.full_name?.charAt(0) || 'U'}
+                            </div>
+                          )}
+                          <span className="font-bold text-white truncate">
+                            {r.author?.full_name || 'User'}
+                          </span>
+                        </div>
+                        <span className="shrink-0">{new Date(r.created_at).toLocaleTimeString()}</span>
                       </div>
                       <p className="text-slate-300">{r.content}</p>
                     </div>

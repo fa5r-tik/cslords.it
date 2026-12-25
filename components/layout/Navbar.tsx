@@ -40,11 +40,44 @@ export function Navbar() {
   const [adminMenuOpen, setAdminMenuOpen] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [unreadChatCount, setUnreadChatCount] = useState(0)
 
   const headerRef = useRef<HTMLElement>(null)
   const router = useRouter()
   const pathname = usePathname()
+  const pathnameRef = useRef<string>(pathname)
   const supabase = createClient()
+
+  useEffect(() => {
+    pathnameRef.current = pathname
+  }, [pathname])
+
+  useEffect(() => {
+    if (!user?.id) return
+    const chatChannel = supabase
+      .channel(`navbar_chat_badge_${user.id}_${Date.now()}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+        },
+        (payload) => {
+          const newMsg = payload.new as { user_id?: string }
+          if (newMsg?.user_id !== user.id && pathnameRef.current !== '/chat') {
+            setUnreadChatCount((c) => Math.min(c + 1, 99))
+          }
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(chatChannel)
+    }
+  }, [user?.id, supabase])
+
+  const showChatBadge = pathname !== '/chat' && unreadChatCount > 0
 
   useEffect(() => {
     let active = true
@@ -269,7 +302,10 @@ export function Navbar() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`${responsiveVisibility} items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-all duration-150 ${
+                    onClick={() => {
+                      if (item.href === '/chat') setUnreadChatCount(0)
+                    }}
+                    className={`${responsiveVisibility} relative items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-all duration-150 ${
                       active
                         ? 'bg-[var(--red-action)]/20 text-white font-bold text-[var(--red-glow)] border border-[var(--red-action)]/40 shadow-[0_0_12px_rgba(255,32,32,0.25)]'
                         : 'text-[var(--text-secondary)] font-medium hover:text-white hover:bg-[var(--bg-secondary)]/70'
@@ -281,6 +317,14 @@ export function Navbar() {
                       }`}
                     />
                     <span>{item.label}</span>
+                    {item.href === '/chat' && showChatBadge && (
+                      <span
+                        title={`${unreadChatCount} new message(s)`}
+                        className="ml-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[var(--red-action)] text-[9px] font-bold text-white shadow-[0_0_8px_var(--red-glow)] animate-pulse"
+                      >
+                        {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                      </span>
+                    )}
                   </Link>
                 )
               })}
@@ -323,7 +367,10 @@ export function Navbar() {
                         <Link
                           key={item.href}
                           href={item.href}
-                          onClick={() => setMoreMenuOpen(false)}
+                          onClick={() => {
+                            setMoreMenuOpen(false)
+                            if (item.href === '/chat') setUnreadChatCount(0)
+                          }}
                           className={`${visibilityClass} items-center gap-2.5 px-3.5 py-2 text-xs font-semibold transition ${
                             active
                               ? 'text-[var(--red-glow)] bg-[var(--red-action)]/15'
@@ -335,7 +382,12 @@ export function Navbar() {
                               active ? 'text-[var(--red-glow)]' : 'text-[var(--blue-icon)]'
                             }`}
                           />
-                          <span>{item.label}</span>
+                          <span className="flex-1">{item.label}</span>
+                          {item.href === '/chat' && showChatBadge && (
+                            <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[var(--red-action)] text-[9px] font-bold text-white shadow-[0_0_8px_var(--red-glow)]">
+                              {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                            </span>
+                          )}
                         </Link>
                       )
                     })}
@@ -538,7 +590,10 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => setMobileNavOpen(false)}
+                onClick={() => {
+                  setMobileNavOpen(false)
+                  if (item.href === '/chat') setUnreadChatCount(0)
+                }}
                 className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-all ${
                   active
                     ? 'bg-[var(--red-action)]/20 text-white border-l-2 border-[var(--red-action)] text-[var(--red-glow)]'
@@ -550,7 +605,12 @@ export function Navbar() {
                     active ? 'text-[var(--red-glow)]' : 'text-[var(--blue-icon)]'
                   }`}
                 />
-                <span>{item.label}</span>
+                <span className="flex-1">{item.label}</span>
+                {item.href === '/chat' && showChatBadge && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1.5 rounded-full bg-[var(--red-action)] text-[10px] font-bold text-white shadow-[0_0_8px_var(--red-glow)]">
+                    {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                  </span>
+                )}
               </Link>
             )
           })}

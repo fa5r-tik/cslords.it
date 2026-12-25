@@ -23,6 +23,7 @@ import {
   syncMicrosoftProfileMedia,
   validateMicrosoftIdentity,
 } from '@/lib/auth/microsoft'
+import { sendWelcomeRegistrationEmail } from '@/lib/email/welcome'
 
 interface PendingCookie {
   name: string
@@ -118,6 +119,19 @@ function amrIncludesMethod(amr: unknown, methods: string[]): boolean {
     }
     return false
   })
+}
+
+function isInitialOAuthSignIn(user: User): boolean {
+  const createdMs = Date.parse(user.created_at)
+  const lastSignInMs = user.last_sign_in_at ? Date.parse(user.last_sign_in_at) : NaN
+  if (
+    Number.isFinite(createdMs) &&
+    Number.isFinite(lastSignInMs) &&
+    lastSignInMs - createdMs > 10_000
+  ) {
+    return false
+  }
+  return true
 }
 
 /**
@@ -403,6 +417,20 @@ export async function GET(request: NextRequest) {
           }
         }
 
+        if (reconciliation.isNewAccount && isInitialOAuthSignIn(authoritativeUser)) {
+          await sendWelcomeRegistrationEmail({
+            userId: authoritativeUser.id,
+            toEmail: validation.identity.email,
+            fullName: syncResult.fullName ?? reconciliation.profile.full_name,
+            accountStatus: 'unverified',
+            studentId: reconciliation.profile.student_id,
+            academicYear: reconciliation.profile.academic_year,
+            department: reconciliation.profile.department,
+            semester: reconciliation.profile.semester,
+            siteUrl: safeOrigin,
+          })
+        }
+
         await logAuditEvent({
           tableName: 'profiles',
           operation: reconciliation.isNewAccount ? 'INSERT' : 'SELECT',
@@ -459,6 +487,20 @@ export async function GET(request: NextRequest) {
           })
         } catch {
           // Non-fatal if already enrolled by database triggers
+        }
+
+        if (isInitialOAuthSignIn(authoritativeUser)) {
+          await sendWelcomeRegistrationEmail({
+            userId: authoritativeUser.id,
+            toEmail: validation.identity.email,
+            fullName: syncResult.fullName ?? reconciliation.profile.full_name,
+            accountStatus: 'verified',
+            studentId: reconciliation.profile.student_id,
+            academicYear: reconciliation.profile.academic_year,
+            department: reconciliation.profile.department,
+            semester: reconciliation.profile.semester,
+            siteUrl: safeOrigin,
+          })
         }
 
         await logAuditEvent({

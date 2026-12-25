@@ -121,7 +121,11 @@ Configure these variables in `.env.local` (local) and **Vercel Project Settings 
 | `SUPABASE_SERVICE_ROLE_KEY` | **Server-only** | Yes | Used only in `lib/supabase/admin.ts` on server routes/actions |
 | `AZURE_TENANT_ID` | **Server-only** | Yes | Verified ACU Entra Tenant ID (`f2b34026-ae5e-4b9c-be0c-4c268dce6de9`) |
 | `NEXT_PUBLIC_SITE_URL` | Public | Optional | Canonical origin fallback (`https://cslords.it`) |
-| `RESEND_API_KEY` | **Server-only** | Existing | Used for transactional email delivery |
+| `SMTP_HOST` | **Server-only** | Optional | Hostinger SMTP host (defaults to `smtp.hostinger.com`) |
+| `SMTP_PORT` | **Server-only** | Optional | Hostinger SMTP port (`465` for SSL or `587` for STARTTLS; defaults to `465`) |
+| `SMTP_USER` | **Server-only** | Recommended | Full Hostinger mailbox username used to send registration confirmation emails (`lib/email/welcome.ts`) |
+| `SMTP_PASS` | **Server-only** | Recommended | Hostinger mailbox password (server-only, never `NEXT_PUBLIC_`) |
+| `SMTP_FROM` | **Server-only** | Optional | Sender header for registration emails (defaults to `"Cs Lords" <noreply@cslords.it>`, automatically falls back to `SMTP_USER` if Hostinger returns `553` alias ownership rejection) |
 
 **Security Notes**:
 - Never prefix `AZURE_TENANT_ID`, `SUPABASE_SERVICE_ROLE_KEY`, or Azure Client Secret values with `NEXT_PUBLIC_`.

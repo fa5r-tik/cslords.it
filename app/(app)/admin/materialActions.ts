@@ -356,3 +356,171 @@ export async function updateCourseBannerAction(courseId: string, imageUrl: strin
   if (error) throw new Error(error.message)
   return { success: true }
 }
+
+export async function assignMaterialsToWeekAction(payload: {
+  course_id: string
+  week_id: string
+  component_type: 'lecture' | 'tutorial' | 'lab'
+  file_ids: string[]
+}) {
+  const uniqueFileIds = [...new Set(payload.file_ids.map((id) => id.trim()).filter(Boolean))]
+  if (uniqueFileIds.length === 0) {
+    throw new Error('Select at least one material file.')
+  }
+
+  const { supabase } = await requireCourseContentManager(payload.course_id)
+
+  const [{ data: weekRow, error: weekErr }, { data: validFiles, error: filesErr }] =
+    await Promise.all([
+      supabase
+        .from('course_weeks')
+        .select('id')
+        .eq('id', payload.week_id)
+        .eq('course_id', payload.course_id)
+        .maybeSingle(),
+      supabase
+        .from('course_files')
+        .select('id')
+        .eq('course_id', payload.course_id)
+        .in('id', uniqueFileIds),
+    ])
+
+  if (weekErr) throw new Error(weekErr.message)
+  if (!weekRow) throw new Error('Target week not found in this course.')
+  if (filesErr) {
+    if (isMissingMaterialsSchemaError(filesErr)) {
+      return { success: false, schemaPending: true, assigned: 0 }
+    }
+    throw new Error(filesErr.message)
+  }
+
+  const allowedIds = (validFiles ?? []).map((f) => f.id)
+  if (allowedIds.length === 0) {
+    throw new Error('No matching course material files found.')
+  }
+
+  const { data: existingLinks, error: existingErr } = await supabase
+    .from('course_week_files')
+    .select('order_index')
+    .eq('week_id', payload.week_id)
+    .order('order_index', { ascending: false })
+    .limit(1)
+
+  if (existingErr) {
+    if (isMissingMaterialsSchemaError(existingErr)) {
+      return { success: false, schemaPending: true, assigned: 0 }
+    }
+    throw new Error(existingErr.message)
+  }
+
+  const baseOrder = existingLinks?.[0] ? existingLinks[0].order_index + 1 : 0
+  const rows = allowedIds.map((fileId, idx) => ({
+    course_id: payload.course_id,
+    week_id: payload.week_id,
+    file_id: fileId,
+    component_type: payload.component_type,
+    order_index: baseOrder + idx,
+  }))
+
+  const { error: upsertErr } = await supabase
+    .from('course_week_files')
+    .upsert(rows, { onConflict: 'week_id,file_id' })
+
+  if (upsertErr) {
+    if (isMissingMaterialsSchemaError(upsertErr)) {
+      return { success: false, schemaPending: true, assigned: 0 }
+    }
+    throw new Error(upsertErr.message)
+  }
+
+  return { success: true, schemaPending: false, assigned: rows.length }
+}
+
+export async function removeWeekMaterialAction(courseId: string, linkId: string) {
+  const { supabase } = await requireCourseContentManager(courseId)
+  const { error } = await supabase
+    .from('course_week_files')
+    .delete()
+    .eq('id', linkId)
+    .eq('course_id', courseId)
+
+  if (error) {
+    if (isMissingMaterialsSchemaError(error)) {
+      return { success: false, schemaPending: true }
+    }
+    throw new Error(error.message)
+  }
+
+  return { success: true, schemaPending: false }
+}
+
+export async function setFileWeeksAction(payload: {
+  course_id: string
+  file_id: string
+  week_ids: string[]
+  component_type: 'lecture' | 'tutorial' | 'lab'
+}) {
+  const uniqueWeekIds = [...new Set(payload.week_ids.map((id) => id.trim()).filter(Boolean))]
+  const { supabase } = await requireCourseContentManager(payload.course_id)
+
+  const { data: fileRow, error: fileErr } = await supabase
+    .from('course_files')
+    .select('id')
+    .eq('id', payload.file_id)
+    .eq('course_id', payload.course_id)
+    .maybeSingle()
+
+  if (fileErr) throw new Error(fileErr.message)
+  if (!fileRow) throw new Error('Material file not found in this course.')
+
+  const { data: currentLinks, error: linksErr } = await supabase
+    .from('course_week_files')
+    .select('id, week_id, component_type')
+    .eq('course_id', payload.course_id)
+    .eq('file_id', payload.file_id)
+
+  if (linksErr) {
+    if (isMissingMaterialsSchemaError(linksErr)) {
+      return { success: false, schemaPending: true }
+    }
+    throw new Error(linksErr.message)
+  }
+
+  const existingByWeek = new Map((currentLinks ?? []).map((l) => [l.week_id, l]))
+  const targetSet = new Set(uniqueWeekIds)
+
+  const toDeleteIds = (currentLinks ?? [])
+    .filter((l) => !targetSet.has(l.week_id))
+    .map((l) => l.id)
+
+  if (toDeleteIds.length > 0) {
+    const { error: delErr } = await supabase
+      .from('course_week_files')
+      .delete()
+      .in('id', toDeleteIds)
+      .eq('course_id', payload.course_id)
+    if (delErr) throw new Error(delErr.message)
+  }
+
+  const toUpsert = uniqueWeekIds
+    .filter((wId) => {
+      const prev = existingByWeek.get(wId)
+      return !prev || prev.component_type !== payload.component_type
+    })
+    .map((wId, idx) => ({
+      course_id: payload.course_id,
+      week_id: wId,
+      file_id: payload.file_id,
+      component_type: payload.component_type,
+      order_index: idx,
+    }))
+
+  if (toUpsert.length > 0) {
+    const { error: upsertErr } = await supabase
+      .from('course_week_files')
+      .upsert(toUpsert, { onConflict: 'week_id,file_id' })
+    if (upsertErr) throw new Error(upsertErr.message)
+  }
+
+  return { success: true, schemaPending: false }
+}
