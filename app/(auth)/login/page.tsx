@@ -77,14 +77,18 @@ export default function LoginPage() {
 
       <div
         suppressHydrationWarning
-        className="mt-6 pt-5 border-t border-slate-700/60 space-y-2 text-center"
+        className="mt-6 rounded-xl bg-[var(--bg-primary)]/50 border border-[var(--blue-border)]/25 p-3.5 text-center space-y-2"
       >
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--blue-icon)]">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>Existing accounts are linked automatically</span>
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--blue-glow)]/10 border border-[var(--blue-border)]/30 text-[11px] font-semibold text-[var(--blue-glow)]">
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          <span>ACU Microsoft Single Sign-On</span>
         </div>
-        <p dir="rtl" className="text-[11px] text-[var(--text-secondary)]/85 leading-relaxed">
-          سجّل الدخول أو أنشئ حسابك تلقائياً باستخدام إيميلك الجامعي على Microsoft (@acu.edu.eg)
+        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+          Use your ACU Microsoft account to access your courses and materials.
+        </p>
+        <p dir="rtl" className="text-[11px] text-slate-300/90 leading-relaxed">
+          سجّل الدخول بحسابك الجامعي من Microsoft (
+          <span dir="ltr" className="font-mono text-[var(--blue-glow)]">@acu.edu.eg</span>)
         </p>
       </div>
     </div>
