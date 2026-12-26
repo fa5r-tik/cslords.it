@@ -56,7 +56,7 @@ interface CourseDetailData {
   has_tutorial: boolean
   has_lab: boolean
   teacher?: { full_name: string | null; bio: string | null; avatar_url: string | null } | null
-  doctor?: { full_name: string | null } | null
+  doctor?: { full_name: string | null; avatar_url: string | null } | null
   semester_info?: {
     id: string
     name: string
@@ -266,7 +266,7 @@ export default function CourseDetailPage() {
           .select(`
             *,
             teacher:profiles!courses_teacher_id_fkey(full_name, bio, avatar_url),
-            doctor:profiles!courses_doctor_id_fkey(full_name),
+            doctor:profiles!courses_doctor_id_fkey(full_name, avatar_url),
             semester_info:semesters(id, name, semester_number, level:levels(id, name, level_number))
           `)
           .eq('id', courseId)
@@ -641,9 +641,17 @@ export default function CourseDetailPage() {
 
           <div className="flex items-center gap-4 pt-2 border-t border-[var(--blue-border)]/30">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-[var(--red-action)]/30 flex items-center justify-center font-bold text-xs text-[var(--blue-glow)] border border-[var(--blue-border)]/40">
-                {(course.doctor?.full_name || course.teacher?.full_name || 'I').charAt(0)}
-              </div>
+              {course.doctor?.avatar_url || course.teacher?.avatar_url ? (
+                <img
+                  src={(course.doctor?.avatar_url || course.teacher?.avatar_url) as string}
+                  alt={course.doctor?.full_name || course.teacher?.full_name || 'Instructor'}
+                  className="w-8 h-8 rounded-full object-cover border border-[var(--blue-border)]/40 shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-[var(--red-action)]/30 flex items-center justify-center font-bold text-xs text-[var(--blue-glow)] border border-[var(--blue-border)]/40">
+                  {(course.doctor?.full_name || course.teacher?.full_name || 'I').charAt(0)}
+                </div>
+              )}
               <div>
                 <p className="text-xs font-semibold text-white">
                   {course.doctor?.full_name || course.teacher?.full_name || 'Instructor'}

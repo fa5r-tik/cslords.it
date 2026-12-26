@@ -14,6 +14,7 @@ interface AdminProfileRow {
   id: string
   email: string
   full_name: string | null
+  avatar_url: string | null
   role: UserRole
   account_status: UserAccountStatus | null
   created_at: string
@@ -37,7 +38,7 @@ export default function UserManagementPage() {
 
       const { data } = await supabase
         .from('profiles')
-        .select('id, email, full_name, role, account_status, created_at')
+        .select('id, email, full_name, avatar_url, role, account_status, created_at')
         .order('created_at', { ascending: false })
 
       if (!active) return
@@ -153,9 +154,17 @@ export default function UserManagementPage() {
                 return (
                   <div key={u.id} className="lms-card p-4 space-y-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 shrink-0 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
-                        {u.full_name?.charAt(0) || u.email.charAt(0)}
-                      </div>
+                      {u.avatar_url ? (
+                        <img
+                          src={u.avatar_url}
+                          alt={u.full_name || u.email}
+                          className="w-9 h-9 shrink-0 rounded-full object-cover border border-[var(--blue-border)]/40"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 shrink-0 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
+                          {u.full_name?.charAt(0) || u.email.charAt(0)}
+                        </div>
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <p className="text-sm font-bold text-white truncate">
@@ -254,9 +263,17 @@ export default function UserManagementPage() {
                         <tr key={u.id} className="hover:bg-slate-800/40 transition">
                           <td className="p-4 font-semibold text-white">
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-7 h-7 shrink-0 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
-                                {u.full_name?.charAt(0) || u.email.charAt(0)}
-                              </div>
+                              {u.avatar_url ? (
+                                <img
+                                  src={u.avatar_url}
+                                  alt={u.full_name || u.email}
+                                  className="w-7 h-7 shrink-0 rounded-full object-cover border border-[var(--blue-border)]/40"
+                                />
+                              ) : (
+                                <div className="w-7 h-7 shrink-0 rounded-full bg-[var(--red-action)]/30 border border-[var(--blue-border)]/40 flex items-center justify-center font-bold text-xs text-white">
+                                  {u.full_name?.charAt(0) || u.email.charAt(0)}
+                                </div>
+                              )}
                               <span
                                 title={u.full_name || 'User'}
                                 className="truncate max-w-[200px]"
