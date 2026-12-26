@@ -1,6 +1,7 @@
 'use client'
 
 import { CornerUpLeft, Pencil, Trash2 } from 'lucide-react'
+import { UserAvatar } from '@/components/ui/UserAvatar'
 
 export interface ChatMessageData {
   id: string
@@ -148,23 +149,17 @@ export function ChatMessageBubble({
     >
       {/* Avatar */}
       <div className="shrink-0 self-end">
-        {profile?.avatar_url ? (
-          <img
-            src={profile.avatar_url}
-            alt={displayName}
-            className="w-6 h-6 sm:w-7 sm:h-7 rounded-full object-cover border border-[var(--blue-border)]/40"
-          />
-        ) : (
-          <div
-            className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold text-white border ${
-              isOwn
-                ? 'bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] border-[var(--red-action)]/50'
-                : 'bg-gradient-to-tr from-[var(--blue-glow)]/70 to-[var(--bg-secondary)] border-[var(--blue-border)]/40'
-            }`}
-          >
-            {avatarLetter}
-          </div>
-        )}
+        <UserAvatar
+          src={profile?.avatar_url}
+          name={displayName}
+          fallbackText={avatarLetter}
+          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full object-cover border border-[var(--blue-border)]/40"
+          fallbackClassName={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold text-white border ${
+            isOwn
+              ? 'bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] border-[var(--red-action)]/50'
+              : 'bg-gradient-to-tr from-[var(--blue-glow)]/70 to-[var(--bg-secondary)] border-[var(--blue-border)]/40'
+          }`}
+        />
       </div>
 
       {/* Bubble container */}

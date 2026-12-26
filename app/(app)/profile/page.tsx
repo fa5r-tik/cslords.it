@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { UserAvatar } from '@/components/ui/UserAvatar'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { updateOwnProfileAction } from './actions'
 import { Save, CheckCircle2, GraduationCap, Lock, AlertCircle } from 'lucide-react'
@@ -120,17 +121,13 @@ export default function ProfilePage() {
           {/* Header Avatar Display */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-700/60">
             <div className="flex items-center gap-4">
-              {profile?.avatar_url ? (
-                <img
-                  src={profile.avatar_url}
-                  alt="Profile Avatar"
-                  className="w-16 h-16 rounded-full object-cover border-2 border-[var(--blue-border)] shadow-[0_0_15px_var(--blue-glow)]"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] flex items-center justify-center font-extrabold text-white text-xl border-2 border-[var(--blue-border)] shadow-[0_0_15px_var(--blue-glow)]">
-                  {profile?.full_name?.charAt(0) || profile?.email?.charAt(0) || 'U'}
-                </div>
-              )}
+              <UserAvatar
+                src={profile?.avatar_url}
+                name={profile?.full_name || profile?.email}
+                alt="Profile Avatar"
+                className="w-16 h-16 rounded-full object-cover border-2 border-[var(--blue-border)] shadow-[0_0_15px_var(--blue-glow)]"
+                fallbackClassName="w-16 h-16 rounded-full bg-gradient-to-tr from-[var(--red-action)] to-[var(--blue-glow)] flex items-center justify-center font-extrabold text-white text-xl border-2 border-[var(--blue-border)] shadow-[0_0_15px_var(--blue-glow)]"
+              />
 
               <div>
                 <h2 className="text-lg font-bold text-white">{profile?.full_name || 'User'}</h2>

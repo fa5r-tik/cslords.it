@@ -12,6 +12,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
+import { UserAvatar } from '@/components/ui/UserAvatar'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { academicYearLabel } from '@/lib/utils/academic'
@@ -641,17 +642,12 @@ export default function CourseDetailPage() {
 
           <div className="flex items-center gap-4 pt-2 border-t border-[var(--blue-border)]/30">
             <div className="flex items-center gap-2">
-              {course.doctor?.avatar_url || course.teacher?.avatar_url ? (
-                <img
-                  src={(course.doctor?.avatar_url || course.teacher?.avatar_url) as string}
-                  alt={course.doctor?.full_name || course.teacher?.full_name || 'Instructor'}
-                  className="w-8 h-8 rounded-full object-cover border border-[var(--blue-border)]/40 shrink-0"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-[var(--red-action)]/30 flex items-center justify-center font-bold text-xs text-[var(--blue-glow)] border border-[var(--blue-border)]/40">
-                  {(course.doctor?.full_name || course.teacher?.full_name || 'I').charAt(0)}
-                </div>
-              )}
+              <UserAvatar
+                src={course.doctor?.avatar_url || course.teacher?.avatar_url}
+                name={course.doctor?.full_name || course.teacher?.full_name || 'Instructor'}
+                className="w-8 h-8 rounded-full object-cover border border-[var(--blue-border)]/40 shrink-0"
+                fallbackClassName="w-8 h-8 rounded-full bg-[var(--red-action)]/30 flex items-center justify-center font-bold text-xs text-[var(--blue-glow)] border border-[var(--blue-border)]/40"
+              />
               <div>
                 <p className="text-xs font-semibold text-white">
                   {course.doctor?.full_name || course.teacher?.full_name || 'Instructor'}
